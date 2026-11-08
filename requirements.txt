@@ -1,0 +1,11 @@
+anthropic==2.6.0
+fastapi==0.162.2
+httpx==0.28.1
+pydantic-settings==2.16.2
+pytest==9.2.0
+python-dotenv==1.2.4
+PyYAML==6.0.3
+rank-bm25==0.2.2
+sqlmodel==0.0.48
+tzdata==2026.6
+uvicorn[standard]==0.54.0

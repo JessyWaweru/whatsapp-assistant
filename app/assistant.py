@@ -1,0 +1,83 @@
+"""The answer pipeline shared by the WhatsApp webhook and the CLI chat."""
+
+import logging
+import re
+from datetime import datetime
+from pathlib import Path
+
+from app.business import Business
+from app.config import TIMEZONE
+from app.llm import LLMError, Responder
+from app.retrieval import ProductRetriever
+from app.store import Store
+
+log = logging.getLogger(__name__)
+
+NO_PRODUCTS = "(No product matched this message. Do not mention any product.)"
+
+
+def limit_words(text: str, max_words: int) -> str:
+    """Safety net: cut a too-long reply back to whole sentences within max_words."""
+    words = text.split()
+    if len(words) <= max_words:
+        return text
+    clipped = " ".join(words[:max_words])
+    sentence_ends = [m.end() for m in re.finditer(r"[.!?](\s|$)", clipped)]
+    if sentence_ends:
+        return clipped[: sentence_ends[-1]].strip()
+    return clipped.rstrip(",;:") + "…"
+
+
+class Assistant:
+    def __init__(
+        self,
+        business: Business,
+        retriever: ProductRetriever,
+        store: Store,
+        llm: Responder,
+        prompt_template: str,
+        top_k: int = 5,
+        history_limit: int = 10,
+        max_words: int = 80,
+    ):
+        self.business = business
+        self.retriever = retriever
+        self.store = store
+        self.llm = llm
+        self.prompt_template = prompt_template
+        self.top_k = top_k
+        self.history_limit = history_limit
+        self.max_words = max_words
+
+    @classmethod
+    def from_files(cls, business: Business, retriever, store, llm, prompt_file: str | Path, **kw):
+        return cls(business, retriever, store, llm, Path(prompt_file).read_text(encoding="utf-8"), **kw)
+
+    def build_system_prompt(self, user_text: str) -> str:
+        products = self.retriever.search(user_text, k=self.top_k)
+        return self.prompt_template.format(
+            shop_name=self.business.name,
+            now=datetime.now(TIMEZONE).strftime("%A %d %B %Y, %H:%M"),
+            shop_facts=self.business.facts_text(),
+            products="\n".join(p.as_fact() for p in products) or NO_PRODUCTS,
+        )
+
+    def _history(self, phone: str) -> list[dict]:
+        rows = self.store.recent_messages(phone, limit=self.history_limit)
+        messages = [{"role": r.role, "content": r.content} for r in rows]
+        while messages and messages[0]["role"] != "user":  # API needs a user turn first
+            messages.pop(0)
+        return messages
+
+    def reply(self, phone: str, text: str) -> str:
+        text = text.strip()
+        self.store.add_message(phone, "user", text)
+        messages = self._history(phone)
+        try:
+            answer = self.llm.generate(self.build_system_prompt(text), messages)
+            answer = limit_words(answer, self.max_words)
+        except LLMError as e:
+            log.warning("LLM failed for %s: %s", phone, e)
+            answer = self.business.messages.fallback
+        self.store.add_message(phone, "assistant", answer)
+        return answer

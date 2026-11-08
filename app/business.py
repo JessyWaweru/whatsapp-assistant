@@ -1,0 +1,98 @@
+"""Business data: loaded from a YAML file so each client is just a different file."""
+
+from pathlib import Path
+
+import yaml
+from pydantic import BaseModel, Field
+
+DEFAULT_FALLBACK = "Thanks for your message! Let me check with the team and get back to you shortly."
+DEFAULT_NON_TEXT = "Thanks! I can only read text for now. Please type your question."
+UNKNOWN = "Not provided (say: let me check with the team)"
+
+
+class Product(BaseModel):
+    name: str
+    price_kes: float
+    size: str | None = None
+    benefits: str = ""
+    how_to_use: str = ""
+    in_stock: bool = True
+    keywords: list[str] = Field(default_factory=list)
+    placeholder: bool = False
+
+    def search_text(self) -> str:
+        return " ".join([self.name, self.benefits, self.how_to_use, *self.keywords])
+
+    def as_fact(self) -> str:
+        stock = "in stock" if self.in_stock else "OUT OF STOCK"
+        size = f", size {self.size}" if self.size else ""
+        return (
+            f"- {self.name}: KES {self.price_kes:,.0f}{size}, {stock}.\n"
+            f"  Traditionally used for: {self.benefits or UNKNOWN}\n"
+            f"  How to use: {self.how_to_use or UNKNOWN}"
+        )
+
+
+class DeliveryOption(BaseModel):
+    name: str
+    price_kes: float
+    price_is_from: bool = False
+    notes: str | None = None
+
+    def as_fact(self) -> str:
+        price = f"from KES {self.price_kes:,.0f}" if self.price_is_from else f"KES {self.price_kes:,.0f}"
+        notes = f" ({self.notes})" if self.notes else ""
+        return f"- {self.name}: {price}{notes}"
+
+
+class FixedMessages(BaseModel):
+    fallback: str = DEFAULT_FALLBACK
+    non_text: str = DEFAULT_NON_TEXT
+
+
+class Business(BaseModel):
+    name: str
+    description: str = ""
+    website: str | None = None
+    location: str | None = None
+    pickup_point: str | None = None
+    timezone: str = "Africa/Nairobi"
+    hours: str | None = None
+    handoff_phone: str | None = None
+    delivery: list[DeliveryOption] = Field(default_factory=list)
+    payment_methods: list[str] = Field(default_factory=list)
+    messages: FixedMessages = Field(default_factory=FixedMessages)
+    products: list[Product] = Field(default_factory=list)
+
+    @property
+    def real_products(self) -> list[Product]:
+        """Products the bot may talk about (placeholders are hidden)."""
+        return [p for p in self.products if not p.placeholder]
+
+    def facts_text(self) -> str:
+        """Shop-level facts for the system prompt (products are added separately)."""
+        lines = [
+            f"Shop name: {self.name}",
+            f"About: {self.description or UNKNOWN}",
+            f"Website: {self.website or UNKNOWN}",
+            f"Location: {self.location or UNKNOWN}",
+            f"Exact pick-up point: {self.pickup_point or UNKNOWN}",
+            f"Opening hours: {self.hours or UNKNOWN}",
+            f"Phone to talk to a person: {self.handoff_phone or UNKNOWN}",
+            "Delivery options:",
+            *([d.as_fact() for d in self.delivery] or [f"- {UNKNOWN}"]),
+            "Payment methods:",
+            *([f"- {m}" for m in self.payment_methods] or [f"- {UNKNOWN}"]),
+        ]
+        if not self.real_products:
+            lines.append(
+                "Product list: NOT AVAILABLE YET. Do not name, describe or price any product; "
+                "say you will check with the team."
+            )
+        return "\n".join(lines)
+
+
+def load_business(path: str | Path) -> Business:
+    with open(path, encoding="utf-8") as f:
+        data = yaml.safe_load(f)
+    return Business.model_validate(data)

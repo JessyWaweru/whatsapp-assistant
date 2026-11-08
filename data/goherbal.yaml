@@ -1,0 +1,53 @@
+# GoHerbal business facts. The assistant answers ONLY from this file.
+# Leave a field as null when it isn't confirmed: the bot then says "let me check with the team".
+# Sources: Jessy (2026-11-08) and the GoHerbal shop site (goherbal.health).
+
+name: GoHerbal
+description: Nairobi herbal shop selling herbal teas, tinctures and balms grown in its Senses Garden in Kenya.
+website: https://goherbal.health
+location: Nairobi, Kenya
+# TODO: exact pick-up spot "in town" (building / street / landmark). Unconfirmed, so left empty.
+pickup_point: null
+timezone: Africa/Nairobi
+hours: The online shop is open 24/7. The team replies on WhatsApp from 8am to 6pm (Nairobi time).
+handoff_phone: "+254 115 393 779"
+
+delivery:
+  - name: Pick-up in town
+    price_kes: 50
+  - name: Same-day Nairobi rider
+    price_kes: 150
+    price_is_from: true   # "from KES 150"; final price depends on the area
+  - name: Pickup agent
+    price_kes: 200
+
+payment_methods:
+  - M-Pesa (payment prompt on your phone), via the website checkout
+  - Card, via the website checkout
+
+# Fixed replies that don't go through the model.
+messages:
+  fallback: "Asante for your message! Let me check with the team and get back to you shortly."
+  non_text: "Thanks! I can only read text for now. Please type your question. / Tafadhali andika swali lako kwa maandishi."
+
+# PRODUCTS: placeholders only. Replace with the real list.
+# Entries with `placeholder: true` are never shown to the model or customers.
+# Fields: name, price_kes, size, benefits, how_to_use, in_stock, and optional
+# keywords (extra search words, e.g. Swahili/Sheng terms like "usingizi" for sleep).
+products:
+  - name: "PLACEHOLDER product 1 (replace with real product)"
+    price_kes: 0
+    size: "TODO"
+    benefits: "TODO: what it is traditionally used for (no cure claims)"
+    how_to_use: "TODO"
+    in_stock: false
+    keywords: []
+    placeholder: true
+  - name: "PLACEHOLDER product 2 (replace with real product)"
+    price_kes: 0
+    size: "TODO"
+    benefits: "TODO"
+    how_to_use: "TODO"
+    in_stock: false
+    keywords: []
+    placeholder: true

@@ -1,0 +1,49 @@
+# TEST DATA ONLY. Made-up shop and products used by pytest. Not GoHerbal's catalogue.
+name: Test Herbs
+description: A test herbal shop.
+website: https://example.test
+location: Nairobi, Kenya
+pickup_point: null
+hours: Team replies 8am to 6pm.
+handoff_phone: "+254 700 000 000"
+delivery:
+  - name: Pick-up in town
+    price_kes: 50
+  - name: Same-day Nairobi rider
+    price_kes: 150
+    price_is_from: true
+payment_methods:
+  - M-Pesa
+messages:
+  fallback: "Let me check with the team and get back to you."
+  non_text: "Please type your question."
+products:
+  - name: Test Chamomile Night Tea
+    price_kes: 100
+    size: 20 tea bags
+    benefits: Traditionally used to relax before sleep and calm the mind at night.
+    how_to_use: Steep one bag in hot water for 5 minutes before bed.
+    in_stock: true
+    keywords: [usingizi]
+  - name: Test Ginger Digest Tea
+    price_kes: 200
+    size: 20 tea bags
+    benefits: Traditionally used to soothe the stomach, bloating and digestion after meals.
+    how_to_use: Drink one cup after meals.
+    in_stock: true
+  - name: Test Arnica Muscle Balm
+    price_kes: 300
+    size: 50 g jar
+    benefits: Traditionally used to ease sore muscles and stiff joints after exercise.
+    how_to_use: Massage a small amount onto the skin twice a day.
+    in_stock: false
+  - name: Test Moringa Powder
+    price_kes: 400
+    size: 250 g
+    benefits: Traditionally used as a daily green nutrient boost for energy.
+    how_to_use: Stir one teaspoon into juice or porridge.
+    in_stock: true
+  - name: PLACEHOLDER product (should never be shown)
+    price_kes: 0
+    benefits: sleep stomach muscles energy
+    placeholder: true
