@@ -53,8 +53,18 @@ class Assistant:
     def from_files(cls, business: Business, retriever, store, llm, prompt_file: str | Path, **kw):
         return cls(business, retriever, store, llm, Path(prompt_file).read_text(encoding="utf-8"), **kw)
 
-    def build_system_prompt(self, user_text: str) -> str:
+    def products_for(self, user_text: str, history: list[dict]) -> list:
+        """Best matches for this message, plus products already named in recent replies,
+        so follow-ups like "bei ya hiyo?" still have the facts."""
         products = self.retriever.search(user_text, k=self.top_k)
+        recent_replies = " ".join(m["content"].lower() for m in history[-6:] if m["role"] == "assistant")
+        for p in self.business.real_products:
+            if p not in products and p.name.lower() in recent_replies:
+                products.append(p)
+        return products
+
+    def build_system_prompt(self, user_text: str, history: list[dict] | None = None) -> str:
+        products = self.products_for(user_text, history or [])
         return self.prompt_template.format(
             shop_name=self.business.name,
             now=datetime.now(TIMEZONE).strftime("%A %d %B %Y, %H:%M"),
@@ -74,7 +84,7 @@ class Assistant:
         self.store.add_message(phone, "user", text)
         messages = self._history(phone)
         try:
-            answer = self.llm.generate(self.build_system_prompt(text), messages)
+            answer = self.llm.generate(self.build_system_prompt(text, messages), messages)
             answer = limit_words(answer, self.max_words)
         except LLMError as e:
             log.warning("LLM failed for %s: %s", phone, e)

@@ -27,27 +27,261 @@ payment_methods:
 
 # Fixed replies that don't go through the model.
 messages:
-  fallback: "Asante for your message! Let me check with the team and get back to you shortly."
-  non_text: "Thanks! I can only read text for now. Please type your question. / Tafadhali andika swali lako kwa maandishi."
+  fallback: "Asante for your message! Let me check with the team and get back to you shortly. / Wacha nicheki na team, nitakurudia soon."
+  non_text: "Thanks! I can only read text for now, please type your question. / Sorry, siwezi fungua picha ama voice notes bado. Tafadhali type swali lako."
 
-# PRODUCTS: placeholders only. Replace with the real list.
-# Entries with `placeholder: true` are never shown to the model or customers.
-# Fields: name, price_kes, size, benefits, how_to_use, in_stock, and optional
-# keywords (extra search words, e.g. Swahili/Sheng terms like "usingizi" for sleep).
+# PRODUCTS: from the live shop API (api.goherbal.health/api/products/), synced 2026-11-09.
+# benefits = the shop's short description + "how it helps"; how_to_use = its usage instructions.
+# size is null: the shop lists no pack sizes. keywords are search words only (incl. Swahili/Sheng).
 products:
-  - name: "PLACEHOLDER product 1 (replace with real product)"
-    price_kes: 0
-    size: "TODO"
-    benefits: "TODO: what it is traditionally used for (no cure claims)"
-    how_to_use: "TODO"
-    in_stock: false
-    keywords: []
-    placeholder: true
-  - name: "PLACEHOLDER product 2 (replace with real product)"
-    price_kes: 0
-    size: "TODO"
-    benefits: "TODO"
-    how_to_use: "TODO"
-    in_stock: false
-    keywords: []
-    placeholder: true
+- name: Ashwagandha Calm Capsules
+  price_kes: 1450
+  size: null
+  benefits: An adaptogen to help you meet stress on steadier footing. Traditionally used to build resilience to
+    daily stress without the jitters of caffeine.
+  how_to_use: Take 1 capsule daily, morning or evening.
+  in_stock: true
+  keywords:
+  - ashwagandha root
+  - capsules & powders
+  - energy
+  - nguvu
+  - uchovu
+  - kuchoka
+  - tired
+  - stress
+  - anxiety
+  - mawazo
+  - wasiwasi
+  - calm
+  - relax
+  - stressed
+- name: Moringa Vitality Powder
+  price_kes: 700
+  size: null
+  benefits: A nutrient-dense green powder for daily vitality. A traditional East African staple valued for its dense
+    nutrient profile and gentle energy support.
+  how_to_use: Stir 1 tsp into water, juice or a smoothie daily.
+  in_stock: true
+  keywords:
+  - moringa leaf
+  - capsules & powders
+  - immune
+  - immunity
+  - kinga
+  - energy
+  - nguvu
+  - uchovu
+  - kuchoka
+  - tired
+- name: Turmeric Gold Capsules
+  price_kes: 1200
+  size: null
+  benefits: Standardized turmeric for daily joint comfort. Supports the body's natural response to everyday joint
+    stiffness and inflammation.
+  how_to_use: Take 1 capsule twice daily with food.
+  in_stock: true
+  keywords:
+  - turmeric
+  - capsules & powders
+  - immune
+  - immunity
+  - kinga
+  - joints
+  - viungo
+  - magoti
+  - joint
+  - stiffness
+- name: Lavender Sleep Sachet
+  price_kes: 300
+  size: null
+  benefits: A pillow sachet of whole dried lavender buds. The scent is traditionally associated with easing anxiety
+    and encouraging restful sleep.
+  how_to_use: Place near your pillow at night. Refresh scent by gently crushing buds.
+  in_stock: true
+  keywords:
+  - lavender flower
+  - essential oils
+  - sleep
+  - usingizi
+  - kulala
+  - lala
+  - night
+  - usiku
+  - stress
+  - anxiety
+  - mawazo
+  - wasiwasi
+  - calm
+  - relax
+  - stressed
+- name: Peppermint Headache Roll-On
+  price_kes: 650
+  size: null
+  benefits: A cooling roll-on for tension headaches. The cooling sensation is traditionally used to ease tension
+    around the temples and neck.
+  how_to_use: Roll onto temples and the back of the neck as needed.
+  in_stock: true
+  keywords:
+  - peppermint leaf
+  - essential oils
+  - headache
+  - kichwa
+  - maumivu
+- name: Chamomile Dream Tea
+  price_kes: 450
+  size: null
+  benefits: A gentle bedtime infusion to quiet a busy mind. Traditionally used to ease restlessness and support
+    a smoother wind-down to sleep.
+  how_to_use: Steep 1 tsp in hot water for 5-7 minutes. Drink 30-60 minutes before bed.
+  in_stock: true
+  keywords:
+  - chamomile
+  - lemon balm
+  - teas & infusions
+  - sleep
+  - usingizi
+  - kulala
+  - lala
+  - night
+  - usiku
+  - stress
+  - anxiety
+  - mawazo
+  - wasiwasi
+  - calm
+  - relax
+  - stressed
+- name: Ginger Root Digestive Tea
+  price_kes: 380
+  size: null
+  benefits: A warming cup to settle an uneasy stomach. Used traditionally to ease bloating, nausea and general stomach
+    discomfort after meals.
+  how_to_use: Steep 1 tbsp in boiling water for 8-10 minutes.
+  in_stock: true
+  keywords:
+  - ginger root
+  - teas & infusions
+  - stomach
+  - tumbo
+  - gesi
+  - gas
+  - bloating
+  - kuvimbiwa
+  - kichefuchefu
+  - digestion
+- name: Hibiscus Cooling Tea
+  price_kes: 400
+  size: null
+  benefits: A tart, ruby-red tea traditionally sipped through the cycle. Traditionally used to ease cramping and
+    support comfort during menstruation.
+  how_to_use: Steep 1 tbsp in hot water for 5 minutes, or cold-brew overnight.
+  in_stock: true
+  keywords:
+  - hibiscus flower
+  - teas & infusions
+  - period
+  - periods
+  - hedhi
+  - cramps
+  - menstrual
+- name: Holy Basil Stress-Relief Tea
+  price_kes: 400
+  size: null
+  benefits: An everyday tulsi tea to steady a stressful day. Traditionally sipped through the day to build resilience
+    to everyday stress.
+  how_to_use: Steep 1 tsp in hot water for 5 minutes. Enjoy up to 3 cups a day.
+  in_stock: true
+  keywords:
+  - holy basil (tulsi)
+  - teas & infusions
+  - stress
+  - anxiety
+  - mawazo
+  - wasiwasi
+  - calm
+  - relax
+  - stressed
+- name: Licorice Soothe Tea
+  price_kes: 420
+  size: null
+  benefits: A naturally sweet tea to calm an unsettled gut. Traditionally used to soothe the digestive lining after
+    a heavy meal.
+  how_to_use: Steep 1 tbsp in hot water for 5-8 minutes. Limit to one cup daily.
+  in_stock: true
+  keywords:
+  - licorice root
+  - teas & infusions
+  - stomach
+  - tumbo
+  - gesi
+  - gas
+  - bloating
+  - kuvimbiwa
+  - kichefuchefu
+  - digestion
+- name: Echinacea Immune Tincture
+  price_kes: 900
+  size: null
+  benefits: A daily drop to support seasonal resilience. Traditionally taken at the first sign of a cold to support
+    the immune response.
+  how_to_use: Take 20-30 drops in water, up to 3 times daily.
+  in_stock: true
+  keywords:
+  - echinacea
+  - tinctures & extracts
+  - cold
+  - flu
+  - mafua
+  - homa
+  - kikohozi
+  - cough
+  - immune
+  - immunity
+  - kinga
+- name: Valerian Night Tincture
+  price_kes: 980
+  size: null
+  benefits: A fast-acting drop tincture for restless nights. Used traditionally to help the body relax into sleep.
+  how_to_use: Take 30 drops in water, 30 minutes before bed.
+  in_stock: true
+  keywords:
+  - valerian root
+  - tinctures & extracts
+  - sleep
+  - usingizi
+  - kulala
+  - lala
+  - night
+  - usiku
+- name: Aloe Vera Skin Balm
+  price_kes: 550
+  size: null
+  benefits: A cooling balm for irritated or sun-touched skin. Traditionally used to soothe redness, dryness and
+    minor skin irritation.
+  how_to_use: Apply a thin layer to the affected area up to twice daily.
+  in_stock: true
+  keywords:
+  - aloe vera
+  - topical balms
+  - skin
+  - ngozi
+  - chunusi
+  - pimples
+  - upele
+  - rash
+- name: Neem Purifying Balm
+  price_kes: 500
+  size: null
+  benefits: A purifying balm for blemish-prone skin. Traditionally used to help calm and purify troubled skin.
+  how_to_use: Dab onto clean, dry skin once or twice daily.
+  in_stock: true
+  keywords:
+  - neem leaf
+  - topical balms
+  - skin
+  - ngozi
+  - chunusi
+  - pimples
+  - upele
+  - rash

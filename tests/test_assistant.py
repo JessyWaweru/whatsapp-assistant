@@ -104,3 +104,12 @@ def test_live_out_of_scope_says_check_with_team(tmp_path):
     answer = build_assistant(s).reply("live-test", "What's the best laptop to buy for school?")
     assert "check with the team" in answer.lower(), answer
     assert len(answer.split()) <= 80
+
+
+def test_follow_up_keeps_products_named_earlier(assistant, fake_anthropic):
+    phone = "254700000006"
+    fake_anthropic.reply = "Iko! Test Chamomile Night Tea ni KES 100. Nikuwekee order?"
+    assistant.reply(phone, "Mko na kitu ya usingizi?")
+    fake_anthropic.reply = "Rider ni from KES 150."
+    assistant.reply(phone, "Na delivery ni ngapi?")  # matches no product on its own
+    assert "Test Chamomile Night Tea" in fake_anthropic.requests[-1]["system"]
