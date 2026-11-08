@@ -1,0 +1,33 @@
+# Render blueprint: Dashboard > New > Blueprint > pick this repo.
+# Free plan: sleeps after 15 min idle (first reply after that takes ~1 min) and the
+# SQLite chat memory resets on restart/deploy. For a paying client, switch to
+#   plan: starter
+# and add a disk (mountPath /var/data) with DATABASE_URL=sqlite:////var/data/assistant.db
+services:
+  - type: web
+    name: whatsapp-assistant-goherbal
+    runtime: python
+    plan: free
+    region: frankfurt # closest Render region to Nairobi
+    branch: main
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.3
+      - key: LLM_MODEL
+        value: claude-haiku-5-5
+      - key: BUSINESS_FILE
+        value: data/goherbal.yaml
+      # Secrets: Render asks for these when you create the blueprint. Copy them from your .env.
+      - key: WHATSAPP_TOKEN
+        sync: false
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: WHATSAPP_VERIFY_TOKEN
+        sync: false
+      - key: WHATSAPP_APP_SECRET
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false

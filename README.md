@@ -81,6 +81,20 @@ Use Meta's free **test number** while building. Don't connect a business's real 
 7. Under **Webhook fields**, click **Subscribe** next to **messages**.
 8. Send a WhatsApp message from your verified phone to the test number. You should see it in the uvicorn log and get a reply.
 
+## Deploy to Render
+
+`render.yaml` describes the service (free plan, Frankfurt region, health check on `/health`).
+
+1. Push this repo to GitHub.
+2. Render dashboard > **New** > **Blueprint**, pick the repo, and fill in the five secret values from your `.env` when asked.
+3. When the deploy is live, open `https://<service>.onrender.com/health` and check it shows the business name.
+4. In Meta, go to **WhatsApp > Configuration > Webhook > Edit** and change the Callback URL to `https://<service>.onrender.com/webhook` (same verify token).
+5. Use a **permanent token**, because the temporary one expires after 24 hours. In business.facebook.com go to **Settings > Users > System users**, click **Add** and choose role **Admin**. Assign it the app and the WhatsApp account (full control), then click **Generate token**. Pick the app, set expiry to **Never**, and tick `whatsapp_business_messaging` and `whatsapp_business_management`. Put the token in Render's `WHATSAPP_TOKEN`.
+
+The free plan sleeps after 15 idle minutes, so the first reply after that takes about a minute. Chat memory also resets on each restart. For a paying client, switch to `plan: starter` with a disk (see the comment in `render.yaml`).
+
+If messages reach Meta but never reach the server, the WhatsApp Business Account may not be subscribed to your app. Run `POST https://graph.facebook.com/v21.0/<WABA_ID>/subscribed_apps` with your token.
+
 ## Use it for another business
 
 All business details are in a YAML file. The code doesn't need to change.
