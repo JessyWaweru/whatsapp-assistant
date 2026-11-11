@@ -24,8 +24,9 @@ def verify_signature(app_secret: str, body: bytes, header: str | None) -> bool:
 class IncomingMessage:
     id: str
     sender: str  # customer's phone number (wa_id)
-    type: str  # "text", "image", "audio", ...
-    text: str | None = None
+    type: str  # "text", "interactive" (a button/list tap), "image", "audio", ...
+    text: str | None = None  # for a tap: the title the customer saw
+    reply_id: str | None = None  # for a tap: the id we gave that button/row
 
 
 def parse_messages(payload: dict, phone_number_id: str | None = None) -> list[IncomingMessage]:
@@ -46,7 +47,12 @@ def parse_messages(payload: dict, phone_number_id: str | None = None) -> list[In
                 if our_number and msg["from"] == our_number:
                     continue  # our own echo
                 text = msg.get("text", {}).get("body") if msg.get("type") == "text" else None
-                found.append(IncomingMessage(msg["id"], msg["from"], msg.get("type", "unknown"), text))
+                reply_id = None
+                if msg.get("type") == "interactive":
+                    inter = msg.get("interactive", {})
+                    reply = inter.get(inter.get("type", ""), {})  # button_reply / list_reply
+                    text, reply_id = reply.get("title"), reply.get("id")
+                found.append(IncomingMessage(msg["id"], msg["from"], msg.get("type", "unknown"), text, reply_id))
     return found
 
 
@@ -76,6 +82,38 @@ class WhatsAppClient:
             "type": "text",
             "text": {"preview_url": False, "body": body},
         })
+
+    async def send_buttons(self, to: str, body: str, buttons: list[tuple[str, str]], footer: str | None = None) -> bool:
+        """Up to 3 tap buttons under a message. buttons: (id, title); titles max 20 chars."""
+        if len(body) > 1024:  # WhatsApp's limit for an interactive body: send the text, then the buttons
+            if not await self.send_text(to, body):
+                return False
+            body = "👇"
+        interactive = {
+            "type": "button",
+            "body": {"text": body},
+            "action": {"buttons": [{"type": "reply", "reply": {"id": i, "title": t[:20]}} for i, t in buttons[:3]]},
+        }
+        if footer:
+            interactive["footer"] = {"text": footer[:60]}
+        return await self._post({"messaging_product": "whatsapp", "recipient_type": "individual", "to": to,
+                                 "type": "interactive", "interactive": interactive})
+
+    async def send_list(self, to: str, body: str, button: str, rows: list[tuple[str, str, str]],
+                        footer: str | None = None, section: str = "Options") -> bool:
+        """A menu that opens from one button. rows: (id, title max 24, description max 72); up to 10."""
+        interactive = {
+            "type": "list",
+            "body": {"text": body[:1024]},
+            "action": {"button": button[:20], "sections": [{
+                "title": section[:24],
+                "rows": [{"id": i, "title": t[:24], "description": d[:72]} for i, t, d in rows[:10]],
+            }]},
+        }
+        if footer:
+            interactive["footer"] = {"text": footer[:60]}
+        return await self._post({"messaging_product": "whatsapp", "recipient_type": "individual", "to": to,
+                                 "type": "interactive", "interactive": interactive})
 
     async def mark_read(self, message_id: str) -> bool:
         return await self._post({"messaging_product": "whatsapp", "status": "read", "message_id": message_id})

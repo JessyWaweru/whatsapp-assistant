@@ -56,8 +56,15 @@ class Flow:
 
     # ------------------------------------------------------------------ helpers
 
-    async def say(self, phone: str, text: str) -> None:
+    async def say(self, phone: str, text: str, buttons: list[tuple[str, str]] | None = None,
+                  footer: str | None = None) -> None:
+        """Send a message, with tap buttons if given. If WhatsApp refuses the buttons, the
+        plain text (plus the typed-reply hint in the footer) goes out instead."""
         self.store.add_message(phone, "assistant", text)
+        if buttons:
+            if await self.wa.send_buttons(phone, text, buttons, footer=footer):
+                return
+            text = f"{text}\n\n{footer}" if footer else text
         await self.wa.send_text(phone, text)
 
     async def alert_owner(self, text: str) -> None:
@@ -68,19 +75,30 @@ class Flow:
         await self.wa.send_text(owner, text)
 
     def order_lines(self, order: Order) -> str:
-        lines = [f"{i.qty} x {i.name} @ {kes(i.unit_price_kes)} = {kes(i.qty * i.unit_price_kes)}"
+        """The receipt block, in WhatsApp formatting (*bold*)."""
+        lines = [f"🌿 *{i.name}*\n      {i.qty} × {kes(i.unit_price_kes)} = {kes(i.qty * i.unit_price_kes)}"
                  for i in self.orders.items(order.id)]
         if order.delivery_name:
-            lines.append(f"Delivery ({order.delivery_name}): {kes(order.delivery_kes)}")
-        lines.append(f"Total: {kes(order.total_kes)}")
+            lines.append(f"🚚 *{order.delivery_name}*\n      {kes(order.delivery_kes)}")
+        lines.append(f"━━━━━━━━━━━━\n💰 *Total: {kes(order.total_kes)}*")
         return "\n".join(lines)
 
-    def delivery_menu(self) -> str:
-        rows = []
-        for n, d in enumerate(self.business.delivery, 1):
+    def receipt(self, order: Order) -> str:
+        return f"🧾 *Order #{order.id}*\n\n{self.order_lines(order)}"
+
+    async def send_delivery_menu(self, phone: str, order: Order) -> None:
+        options = self.business.delivery
+        lines, rows = [], []
+        for n, d in enumerate(options, 1):
+            fee = kes(int(round(d.price_kes)))
             note = " (far areas may need a top-up; the team will confirm)" if d.price_is_from else ""
-            rows.append(f"{n}. {d.name}: {kes(int(round(d.price_kes)))}{note}")
-        return "How would you like to get it? / Utapataje order?\n" + "\n".join(rows) + "\nReply with the number."
+            lines.append(f"{n}. {d.name}: {fee}{note}")
+            rows.append((f"dlv:{order.id}:{n}", d.name, fee + (" · far areas may need a top-up" if d.price_is_from else "")))
+        body = "🚚 *How would you like to get it?* / Utapataje order?\n\n" + "\n".join(lines)
+        footer = "Or type the number, e.g. 1"
+        self.store.add_message(phone, "assistant", body)
+        if not await self.wa.send_list(phone, body, "Choose delivery", rows, footer=footer, section="Delivery"):
+            await self.wa.send_text(phone, f"{body}\n\nReply with the number.")
 
     def reminder(self, step: str, order: Order | None) -> str | None:
         if step == CHOOSE_DELIVERY:
@@ -97,21 +115,47 @@ class Flow:
 
     # ------------------------------------------------------------------ entry point
 
-    async def on_message(self, phone: str, text: str | None, msg_type: str = "text") -> None:
+    async def on_message(self, phone: str, text: str | None, msg_type: str = "text",
+                         reply_id: str | None = None) -> None:
         async with self._locks[phone]:
             conv = self.orders.conversation(phone)
             if conv.mode == HUMAN:  # a person has this chat: record it, stay quiet
                 self.store.add_message(phone, "user", text or f"[{msg_type}]")
+                return
+            if reply_id:
+                await self._handle_tap(phone, reply_id, text or "", conv)
                 return
             if not text:
                 await self.wa.send_text(phone, self.business.messages.non_text)
                 return
             await self._handle_text(phone, text.strip(), conv)
 
-    async def _handle_text(self, phone: str, text: str, conv) -> None:
+    async def _handle_tap(self, phone: str, reply_id: str, title: str, conv) -> None:
+        """A button or list tap. Each id carries its order number and only works at its own step,
+        so a double tap or an old button from an earlier order can't skip a step."""
+        m = re.fullmatch(r"(pay|usenum|dlv|retry|paid|cancel):(\d+)(?::(\d+))?", reply_id)
+        if not m:
+            await self._handle_text(phone, title, conv)
+            return
+        action, order_id, extra = m.group(1), int(m.group(2)), m.group(3)
+        if order_id != conv.order_id:
+            self.store.add_message(phone, "user", title)
+            await self.say(phone, f"That button is from an older order (#{order_id}). "
+                                  "Tell me what you'd like to order and we'll start fresh.")
+            return
+        required = {"pay": CONFIRM, "usenum": ASK_PHONE, "dlv": CHOOSE_DELIVERY, "retry": PAYMENT, "paid": PAYMENT}
+        if action in required and conv.step != required[action]:
+            log.info("ignoring stale %s tap from %s", action, phone)
+            self.store.add_message(phone, "user", title)
+            return
+        command = {"pay": "YES", "usenum": "YES", "dlv": extra, "retry": "RETRY", "paid": "PAID",
+                   "cancel": "CANCEL"}[action]
+        await self._handle_text(phone, command, conv, shown=title)
+
+    async def _handle_text(self, phone: str, text: str, conv, shown: str | None = None) -> None:
         w = words(text)
         order = self.orders.get(conv.order_id)
-        self.store.add_message(phone, "user", text)
+        self.store.add_message(phone, "user", shown or text)
 
         if "cancel" in w and len(w) <= 4:
             await self.cancel(phone, order)
@@ -214,7 +258,7 @@ class Flow:
         order = self.orders.create_order(phone, [tuple(e) for e in merged.values()], None, 0)
         if self.business.delivery:
             self.orders.save_conversation(phone, step=CHOOSE_DELIVERY, order_id=order.id)
-            await self.say(phone, self.delivery_menu())
+            await self.send_delivery_menu(phone, order)
         else:
             await self.confirm(phone, order)
 
@@ -237,17 +281,22 @@ class Flow:
 
     async def confirm(self, phone: str, order: Order) -> None:
         self.orders.save_conversation(phone, step=CONFIRM, order_id=order.id)
-        await self.say(phone, f"Order #{order.id}\n{self.order_lines(order)}\n\nReply YES to pay with M-Pesa, or CANCEL.")
+        await self.say(phone, f"{self.receipt(order)}\n\nReady? Pay with M-Pesa below. / Lipa na M-Pesa.",
+                       buttons=[(f"pay:{order.id}", "💳 Pay with M-Pesa"), (f"cancel:{order.id}", "❌ Cancel")],
+                       footer="Or type YES to pay, CANCEL to stop")
 
     async def ask_phone(self, phone: str, order: Order) -> None:
         self.orders.save_conversation(phone, step=ASK_PHONE, order_id=order.id)
         default = normalise_mpesa_phone(phone)
+        cancel = (f"cancel:{order.id}", "❌ Cancel")
         if default:
-            msg = (f"Which M-Pesa number should I charge? Reply YES to use +{default}, "
-                   "or send another number (07XX or 01XX).")
+            await self.say(phone, f"📱 *Which M-Pesa number should I charge?*\n\nTap below to use *+{default}*, "
+                                  "or type another number (07XX or 01XX).",
+                           buttons=[(f"usenum:{order.id}", "✅ Use this number"), cancel],
+                           footer="Or type YES to use this number")
         else:
-            msg = "Which M-Pesa number should I charge? Send a Kenyan number like 0712 345 678."
-        await self.say(phone, msg)
+            await self.say(phone, "📱 *Which M-Pesa number should I charge?*\n\n"
+                                  "Send a Kenyan number like 0712 345 678.", buttons=[cancel])
 
     async def cancel(self, phone: str, order: Order | None) -> None:
         self.orders.save_conversation(phone, step=IDLE)
@@ -268,10 +317,16 @@ class Flow:
             reference=order.paystack_reference,
         )
         if result.ok:
-            await self.say(phone, f"Check your phone 📱 An M-Pesa prompt for {kes(order.total_kes)} is on its way to "
-                                  f"+{mpesa_phone}. Enter your PIN to pay. Reply PAID once done.")
+            await self.say(phone, f"📲 *Check your phone*\n\nAn M-Pesa prompt for *{kes(order.total_kes)}* is on its "
+                                  f"way to +{mpesa_phone}. Enter your PIN to pay. Weka PIN yako.",
+                           buttons=[(f"paid:{order.id}", "✅ I've paid"), (f"cancel:{order.id}", "❌ Cancel")],
+                           footer="Or type PAID once done")
         elif self.orders.transition(order.id, (AWAITING_PAYMENT,), FAILED):
-            await self.say(phone, "Sorry, I couldn't send the M-Pesa prompt. Reply RETRY to try again, or CANCEL.")
+            await self.say(phone, "⚠️ Sorry, I couldn't send the M-Pesa prompt.", buttons=self._retry_buttons(order),
+                           footer="Or type RETRY or CANCEL")
+
+    def _retry_buttons(self, order: Order) -> list[tuple[str, str]]:
+        return [(f"retry:{order.id}", "🔁 Retry"), (f"cancel:{order.id}", "❌ Cancel")]
 
     async def check_payment(self, order: Order, by_customer: bool = False) -> None:
         """Verify fallback: ask Paystack directly (no webhook in time, or the customer says they paid)."""
@@ -284,8 +339,8 @@ class Flow:
         timed_out = not by_customer and result.found  # still pending after the wait: treat the prompt as expired
         if definitely_failed or timed_out:
             if self.orders.transition(order.id, (AWAITING_PAYMENT,), FAILED) or by_customer:
-                await self.say(phone, "The M-Pesa payment didn't go through. Reply RETRY to resend the prompt, "
-                                      "or CANCEL.")
+                await self.say(phone, "⚠️ The M-Pesa payment didn't go through. Tap Retry to resend the prompt.",
+                               buttons=self._retry_buttons(order), footer="Or type RETRY or CANCEL")
             return
         if by_customer:
             await self.say(phone, "I haven't received the payment yet. I'll confirm here as soon as it comes in.")
@@ -325,8 +380,9 @@ class Flow:
         if conv.order_id == order.id:
             self.orders.save_conversation(order.wa_phone, step=IDLE)
         summary = self.order_lines(order)
-        await self.say(order.wa_phone, f"✅ Payment received, asante! Order #{order.id}\n{summary}\n\n"
-                                       "The team will contact you to arrange delivery.")
+        await self.say(order.wa_phone, f"✅ *Payment received, asante!*\n\n{self.receipt(order)}\n"
+                                       f"M-Pesa: +{order.mpesa_phone}\n\n"
+                                       "The team will contact you to arrange delivery. 🙏")
         await self.alert_owner(f"💰 New paid order #{order.id} from +{order.wa_phone} "
                                f"(M-Pesa +{order.mpesa_phone})\n{summary}\nPaystack ref: {order.paystack_reference}")
 

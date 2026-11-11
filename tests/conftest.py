@@ -85,16 +85,25 @@ class FakeMeta:
 
     def __init__(self):
         self.requests: list[dict] = []
+        self.fail_interactive = False  # simulate WhatsApp refusing buttons/lists
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         assert request.url.host == "graph.facebook.com"
         assert request.url.path == f"/v21.0/{PHONE_NUMBER_ID}/messages"
-        self.requests.append(json.loads(request.content))
+        body = json.loads(request.content)
+        if self.fail_interactive and body.get("type") == "interactive":
+            return httpx.Response(400, json={"error": {"message": "interactive refused (test)"}})
+        self.requests.append(body)
         return httpx.Response(200, json={"messages": [{"id": "wamid.out"}]})
 
     @property
     def sent_texts(self) -> list[dict]:
         return [r for r in self.requests if r.get("type") == "text"]
+
+    @property
+    def sent_messages(self) -> list[dict]:
+        """Texts and interactive (button / list) messages, in order."""
+        return [r for r in self.requests if r.get("type") in ("text", "interactive")]
 
     @property
     def read_receipts(self) -> list[dict]:

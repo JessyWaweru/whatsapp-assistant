@@ -85,7 +85,8 @@ def create_app(
 
     async def handle(msg: IncomingMessage) -> None:
         await wa.mark_read(msg.id)
-        await flow.on_message(msg.sender, msg.text if msg.type == "text" else None, msg.type)
+        text = msg.text if msg.type in ("text", "interactive") else None
+        await flow.on_message(msg.sender, text, msg.type, msg.reply_id)
 
     @app.get("/webhook")
     def verify(

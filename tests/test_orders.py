@@ -35,8 +35,20 @@ def paystack_event(client, reference: str, amount: int, currency: str = "KES", s
     return client.post("/paystack/webhook", content=body, headers={"x-paystack-signature": sig})
 
 
+def body(m: dict) -> str:
+    return m["text"]["body"] if m["type"] == "text" else m["interactive"]["body"]["text"]
+
+
 def texts_to(fake_meta, phone: str) -> list[str]:
-    return [m["text"]["body"] for m in fake_meta.sent_texts if m["to"] == phone]
+    return [body(m) for m in fake_meta.sent_messages if m["to"] == phone]
+
+
+def last_to(fake_meta, phone: str = CUSTOMER) -> dict:
+    return [m for m in fake_meta.sent_messages if m["to"] == phone][-1]
+
+
+def button_ids(m: dict) -> list[str]:
+    return [b["reply"]["id"] for b in m["interactive"]["action"]["buttons"]]
 
 
 def orders(client) -> list[Order]:
@@ -73,10 +85,11 @@ def test_total_comes_from_catalogue_not_llm(client, fake_anthropic, fake_meta):
     assert "1. Pick-up in town: KES 50" in texts_to(fake_meta, CUSTOMER)[-1]
     send(client, "1")
     summary = texts_to(fake_meta, CUSTOMER)[-1]
-    assert "2 x Test Chamomile Night Tea @ KES 100 = KES 200" in summary
-    assert "Delivery (Pick-up in town): KES 50" in summary
-    assert "Total: KES 650" in summary and "Reply YES to pay with M-Pesa" in summary
+    assert "*Test Chamomile Night Tea*\n      2 × KES 100 = KES 200" in summary
+    assert "🚚 *Pick-up in town*\n      KES 50" in summary
+    assert "*Total: KES 650*" in summary
     order = orders(client)[-1]
+    assert button_ids(last_to(fake_meta)) == [f"pay:{order.id}", f"cancel:{order.id}"]
     assert (order.total_kes, order.delivery_kes) == (650, 50)
     # the extraction schema only lets the model name catalogue products and quantities: no price field
     schema = fake_anthropic.intent_requests[0]["output_config"]["format"]["schema"]
@@ -132,7 +145,7 @@ def test_other_mpesa_number_is_normalised_and_bad_one_rejected(client, fake_anth
     send(client, "ginger")
     send(client, "1")
     send(client, "yes")
-    assert "Reply YES to use +254712345678" in texts_to(fake_meta, CUSTOMER)[-1]
+    assert "Tap below to use *+254712345678*" in texts_to(fake_meta, CUSTOMER)[-1]
     send(client, "0812 345 678")
     assert "doesn't look like a Kenyan M-Pesa number" in texts_to(fake_meta, CUSTOMER)[-1]
     assert fake_paystack.charges == []
@@ -175,7 +188,7 @@ def test_failed_charge_is_retryable_with_new_reference(client, fake_anthropic, f
         send(client, t)
     first = orders(client)[-1]
     assert first.status == FAILED
-    assert "Reply RETRY" in texts_to(fake_meta, CUSTOMER)[-1]
+    assert button_ids(last_to(fake_meta)) == [f"retry:{first.id}", f"cancel:{first.id}"]
 
     fake_paystack.charge_status_code = 200
     fake_paystack.charge_response = {"status": True, "data": {"status": "pay_offline"}}
@@ -302,7 +315,8 @@ def test_timed_out_pending_charge_becomes_retryable(client, fake_anthropic, fake
     fake_paystack.verify_response = {"status": True, "data": {"status": "ongoing"}}
     run_sweep(client, 4)
     assert orders(client)[-1].status == FAILED
-    assert "Reply RETRY" in texts_to(fake_meta, CUSTOMER)[-1]
+    assert "didn't go through" in texts_to(fake_meta, CUSTOMER)[-1]
+    assert button_ids(last_to(fake_meta))[0].startswith("retry:")
     send(client, "retry")
     assert orders(client)[-1].status == AWAITING_PAYMENT and len(fake_paystack.charges) == 2
 
@@ -445,3 +459,99 @@ def test_admin_resume_disabled_without_admin_token(settings, fake_anthropic):
     settings.admin_token = ""
     with TestClient(create_app(settings, llm=fake_anthropic.responder(settings))) as c:
         assert c.post(f"/admin/resume/{CUSTOMER}", headers={"Authorization": "Bearer "}).status_code == 401
+
+
+# --- buttons and list taps ---
+
+def tap(client, reply_id: str, title: str, kind: str = "button_reply", sender: str = CUSTOMER):
+    msg = {"from": sender, "id": f"wamid.T{next(_ids)}", "timestamp": "1762600000", "type": "interactive",
+           "interactive": {"type": kind, kind: {"id": reply_id, "title": title}}}
+    body = json.dumps(webhook_payload(msg)).encode()
+    assert client.post("/webhook", content=body, headers={"X-Hub-Signature-256": sign(body)}).status_code == 200
+
+
+def test_whole_order_by_tapping(client, fake_anthropic, fake_meta, fake_paystack):
+    want(fake_anthropic, ("Test Chamomile Night Tea", 2))
+    send(client, "Nataka chamomile mbili")
+    menu = last_to(fake_meta)["interactive"]
+    assert menu["type"] == "list" and menu["action"]["button"] == "Choose delivery"
+    rows = menu["action"]["sections"][0]["rows"]
+    order_id = orders(client)[-1].id
+    assert [r["id"] for r in rows] == [f"dlv:{order_id}:1", f"dlv:{order_id}:2"]
+    assert rows[1]["description"] == "KES 150 · far areas may need a top-up"
+
+    tap(client, f"dlv:{order_id}:2", "Same-day Nairobi rider", kind="list_reply")
+    assert "*Total: KES 350*" in texts_to(fake_meta, CUSTOMER)[-1]
+    tap(client, f"pay:{order_id}", "💳 Pay with M-Pesa")
+    assert button_ids(last_to(fake_meta))[0] == f"usenum:{order_id}"
+    tap(client, f"usenum:{order_id}", "✅ Use this number")
+    assert fake_paystack.charges[0]["amount"] == 35000
+    assert button_ids(last_to(fake_meta)) == [f"paid:{order_id}", f"cancel:{order_id}"]
+    # the history shows what the customer saw, not our internal ids
+    history = [m.content for m in client.app.state.assistant.store.recent_messages(CUSTOMER, 20) if m.role == "user"]
+    assert "💳 Pay with M-Pesa" in history and "YES" not in history
+    assert fake_anthropic.requests == []  # no reply-model calls for any tap
+
+
+def test_double_tap_on_pay_cannot_skip_the_number_question(client, fake_anthropic, fake_meta, fake_paystack):
+    want(fake_anthropic, ("Test Ginger Digest Tea", 1))
+    send(client, "ginger")
+    send(client, "1")
+    oid = orders(client)[-1].id
+    tap(client, f"pay:{oid}", "💳 Pay with M-Pesa")
+    sent = len(fake_meta.sent_messages)
+    tap(client, f"pay:{oid}", "💳 Pay with M-Pesa")  # second tap while we're asking for the number
+    assert fake_paystack.charges == [] and len(fake_meta.sent_messages) == sent
+    assert conv(client).step == "ask_phone"
+
+
+def test_button_from_an_older_order_does_nothing(client, fake_anthropic, fake_meta, fake_paystack):
+    want(fake_anthropic, ("Test Ginger Digest Tea", 1))
+    send(client, "ginger")
+    send(client, "1")
+    old = orders(client)[-1].id
+    send(client, "cancel")
+    send(client, "ginger")  # new order
+    send(client, "1")
+    tap(client, f"pay:{old}", "💳 Pay with M-Pesa")
+    assert "older order" in texts_to(fake_meta, CUSTOMER)[-1]
+    assert conv(client).step == "confirm" and fake_paystack.charges == []
+
+
+def test_cancel_and_retry_buttons(client, fake_anthropic, fake_meta, fake_paystack):
+    fake_paystack.charge_status_code = 400
+    fake_paystack.charge_response = {"status": False, "data": {"status": "failed"}}
+    want(fake_anthropic, ("Test Ginger Digest Tea", 1))
+    for t in ("ginger", "1", "yes", "yes"):
+        send(client, t)
+    oid = orders(client)[-1].id
+    fake_paystack.charge_status_code = 200
+    fake_paystack.charge_response = {"status": True, "data": {"status": "pay_offline"}}
+    tap(client, f"retry:{oid}", "🔁 Retry")
+    assert orders(client)[-1].status == AWAITING_PAYMENT and len(fake_paystack.charges) == 2
+    tap(client, f"cancel:{oid}", "❌ Cancel")
+    assert orders(client)[-1].status == CANCELLED
+
+
+def test_paid_button_triggers_verify(client, fake_anthropic, fake_paystack):
+    order = order_until_awaiting(client, fake_anthropic)
+    fake_paystack.verify_response = {"status": True, "data": {"status": "success", "amount": 35000, "currency": "KES"}}
+    tap(client, f"paid:{order.id}", "✅ I've paid")
+    assert orders(client)[-1].status == PAID
+
+
+def test_buttons_refused_falls_back_to_typed_instructions(client, fake_anthropic, fake_meta):
+    fake_meta.fail_interactive = True
+    want(fake_anthropic, ("Test Ginger Digest Tea", 1))
+    send(client, "ginger")
+    assert texts_to(fake_meta, CUSTOMER)[-1].endswith("Reply with the number.")
+    send(client, "1")
+    assert texts_to(fake_meta, CUSTOMER)[-1].endswith("Or type YES to pay, CANCEL to stop")
+
+
+def test_parse_interactive_reply():
+    from app.whatsapp import parse_messages
+    msg = {"from": CUSTOMER, "id": "wamid.X", "type": "interactive",
+           "interactive": {"type": "list_reply", "list_reply": {"id": "dlv:3:1", "title": "Pick-up in town"}}}
+    [m] = parse_messages(webhook_payload(msg))
+    assert (m.type, m.text, m.reply_id) == ("interactive", "Pick-up in town", "dlv:3:1")
