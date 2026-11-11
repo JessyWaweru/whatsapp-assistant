@@ -3,6 +3,7 @@
 from functools import lru_cache
 from zoneinfo import ZoneInfo
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 TIMEZONE = ZoneInfo("Africa/Nairobi")
@@ -33,6 +34,18 @@ class Settings(BaseSettings):
     # Retrieval and reply shape
     top_k_products: int = 5
     max_reply_words: int = 80
+
+    @field_validator(
+        "whatsapp_token", "whatsapp_phone_number_id", "whatsapp_verify_token",
+        "whatsapp_app_secret", "anthropic_api_key", mode="before",
+    )
+    @classmethod
+    def _clean_secret(cls, v):
+        """Forgive copy-paste slips in dashboards: spaces, newlines, quotes, a 'Bearer ' prefix."""
+        if not isinstance(v, str):
+            return v
+        v = v.strip().strip("'\"").strip()
+        return v[7:].strip() if v.lower().startswith("bearer ") else v
 
 
 @lru_cache
