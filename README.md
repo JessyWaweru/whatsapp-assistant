@@ -63,7 +63,11 @@ If Paystack's test webhook doesn't arrive, nothing breaks: after 3 minutes (or w
 
 ### 30-second demo
 
-Before: stop uvicorn, run `python scripts/demo_seed.py` (wipes chats, orders and handoffs and checks `.env`), then start uvicorn and the tunnel. From a verified phone:
+Before:
+- **On Render** (the current setup): Render dashboard > **Manual Deploy > Restart service**. The free plan throws away `assistant.db` on every restart, so the bot starts with no chats, orders or handoffs. `python scripts/demo_seed.py --check` checks your local `.env` only.
+- **On your laptop:** stop uvicorn, run `python scripts/demo_seed.py` (wipes the local chats, orders and handoffs and checks `.env`), then start uvicorn and the tunnel.
+
+From a verified phone:
 
 1. **Question:** "Mko na kitu ya kulala?" → the bot suggests sleep products with prices.
 2. **Order:** "Nataka Lavender Sleep Sachet mbili" → delivery menu → `1` → summary (2 x KES 300 + KES 50 = **KES 650**) → `YES`.
