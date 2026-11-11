@@ -40,7 +40,7 @@ def main() -> None:
             continue
         if not interactive:
             print(f"You: {text}")
-        print(f"Bot: {assistant.reply(args.phone, text)}\n")
+        print(f"Assistant: {assistant.reply(args.phone, text)}\n")
 
 
 if __name__ == "__main__":

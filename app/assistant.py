@@ -36,7 +36,7 @@ UNSURE_PHRASES = ("check with the team", "nicheki na team", "nichek na team", "c
 @dataclass
 class Reply:
     text: str
-    unsure: bool  # the bot couldn't answer from the facts (or the model failed): a human should take over
+    unsure: bool  # the assistant couldn't answer from the facts (or the model failed): a human should take over
 
 
 class Assistant:
@@ -94,7 +94,7 @@ class Assistant:
         return self.answer(phone, text).text
 
     def answer(self, phone: str, text: str, save_question: bool = True, save_answer: bool = True) -> Reply:
-        """Like reply(), but also says whether the bot was unsure (used for human handoff).
+        """Like reply(), but also says whether the assistant was unsure (used for human handoff).
         The WhatsApp flow saves messages itself, so it turns the saving off."""
         text = text.strip()
         if save_question:

@@ -1,5 +1,5 @@
 # GoHerbal business facts. The assistant answers ONLY from this file.
-# Leave a field as null when it isn't confirmed: the bot then says "let me check with the team".
+# Leave a field as null when it isn't confirmed: the assistant then says "let me check with the team".
 # Sources: Jessy (2026-11-08) and the GoHerbal shop site (goherbal.health).
 
 name: GoHerbal

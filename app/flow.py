@@ -253,7 +253,7 @@ class Flow:
     async def answer(self, phone: str, text: str, step: str, order: Order | None) -> None:
         reply = await asyncio.to_thread(self.assistant.answer, phone, text, False, False)
         if reply.unsure:
-            await self.handoff(phone, "Bot couldn't answer from the shop facts")
+            await self.handoff(phone, "Assistant couldn't answer from the shop facts")
             return
         extra = self.reminder(step, order, self.lang(phone))
         await self.say(phone, f"{reply.text}\n\n{extra}" if extra else reply.text)
@@ -425,7 +425,7 @@ class Flow:
     # ------------------------------------------------------------------ handoff
 
     async def handoff(self, phone: str, reason: str, from_customer: bool = True) -> None:
-        """Open a case for a person. The bot keeps chatting about everything else; while the case
+        """Open a case for a person. The assistant keeps chatting about everything else; while the case
         is open, anything else that needs a person is forwarded to the owner instead of a new case."""
         conv = self.orders.conversation(phone)
         lg = conv.language
@@ -440,11 +440,11 @@ class Flow:
         self.orders.save_conversation(phone, mode=HUMAN, handoff_reason=reason)
         last = self.store.recent_messages(phone, limit=5)
         transcript = "\n".join(
-            f"{'Customer' if m.role == 'user' else 'Bot'}: {m.content[:200]}" for m in last
+            f"{'Customer' if m.role == 'user' else 'Assistant'}: {m.content[:200]}" for m in last
         ) or "(no messages)"
         await self.alert_owner(
             f"🙋 *Customer needs a person*\n+{phone}\nReason: {reason}\n\nLast messages:\n{transcript}\n\n"
-            f"Chat with them: https://wa.me/{phone}\nThe bot keeps helping them with other things. "
+            f"Chat with them: https://wa.me/{phone}\nThe assistant keeps helping them with other things. "
             "Tap Resolved when you've sorted it.",
             resolve_phone=phone,
         )

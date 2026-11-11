@@ -18,29 +18,29 @@ If the model is unsure, it says "let me check with the team". If the API fails, 
 
 **Ordering.** For each message, a small structured-output call to Claude says what the customer wants: `order`, `question`, `human`, `complaint` or `other`. For orders it also returns which catalogue products and how many. It never returns a price. Server code checks each product exists, is in stock and has a quantity from 1 to 20, then computes the total from the YAML prices plus the delivery fee. The flow is:
 
-1. "Nataka moringa mbili": the bot lists the delivery options. The rider is charged at KES 150 with a note that far areas may need a top-up.
-2. The customer replies `1`, `2` or `3`: the bot shows the items, the delivery fee and the total, then "Reply YES to pay with M-Pesa".
-3. `YES`: the bot asks which M-Pesa number to charge. The default is their WhatsApp number. Numbers are normalised to `2547XXXXXXXX` / `2541XXXXXXXX`, and anything else is rejected.
-4. The bot charges through Paystack (`POST /charge`, KES, `mobile_money.provider = mpesa`, our own unique reference saved on the order first). The order becomes `awaiting_payment` and the customer is told to check their phone.
+1. "Nataka moringa mbili": the assistant lists the delivery options. The rider is charged at KES 150 with a note that far areas may need a top-up.
+2. The customer replies `1`, `2` or `3`: the assistant shows the items, the delivery fee and the total, then "Reply YES to pay with M-Pesa".
+3. `YES`: the assistant asks which M-Pesa number to charge. The default is their WhatsApp number. Numbers are normalised to `2547XXXXXXXX` / `2541XXXXXXXX`, and anything else is rejected.
+4. The assistant charges through Paystack (`POST /charge`, KES, `mobile_money.provider = mpesa`, our own unique reference saved on the order first). The order becomes `awaiting_payment` and the customer is told to check their phone.
 5. Paid: the customer gets a confirmation with the order summary and `OWNER_WHATSAPP` gets an alert.
 
 Each step has **tap buttons**: a "Choose delivery" list, then [💳 Pay with M-Pesa] [❌ Cancel], [✅ Use this number], [✅ I've paid], and [🔁 Retry]. Summaries and receipts use WhatsApp formatting (*bold*, emojis). Typing still works (`1`, `YES`, `PAID`, `RETRY`, `CANCEL`). Each button carries its order number and only works at its own step, so a double tap can't skip the M-Pesa number question and an old button can't act on a newer order. If WhatsApp refuses a button message, the plain-text version with typed instructions is sent instead.
 
 `CANCEL` works at any step. A failed or timed-out charge offers `RETRY` (a new reference each time). The step each phone is on is stored in SQLite, so a restart doesn't lose a half-finished order.
 
-**Getting paid.** `POST /paystack/webhook` checks `x-paystack-signature` (HMAC-SHA512 of the raw body, constant-time compare) and returns `401` on a mismatch. On `charge.success` the order is marked paid only if it is `awaiting_payment`, the amount equals `total_kes * 100`, and the currency is `KES`. A paid order is never processed twice, so repeated webhooks are harmless. Any other case (wrong amount or currency, money for a cancelled or failed order, an unknown reference) is never marked paid: the chat goes to a human and the owner is alerted. If no webhook arrives within `PAYMENT_VERIFY_AFTER_MINUTES` (default 3; Paystack gives M-Pesa 180 s), or the customer says "PAID" / "nimelipa", the bot calls `GET /transaction/verify/{reference}` and applies the same rules. A charge that is still pending after the wait becomes retryable.
+**Getting paid.** `POST /paystack/webhook` checks `x-paystack-signature` (HMAC-SHA512 of the raw body, constant-time compare) and returns `401` on a mismatch. On `charge.success` the order is marked paid only if it is `awaiting_payment`, the amount equals `total_kes * 100`, and the currency is `KES`. A paid order is never processed twice, so repeated webhooks are harmless. Any other case (wrong amount or currency, money for a cancelled or failed order, an unknown reference) is never marked paid: the chat goes to a human and the owner is alerted. If no webhook arrives within `PAYMENT_VERIFY_AFTER_MINUTES` (default 3; Paystack gives M-Pesa 180 s), or the customer says "PAID" / "nimelipa", the assistant calls `GET /transaction/verify/{reference}` and applies the same rules. A charge that is still pending after the wait becomes retryable.
 
-**Human handoff.** The bot hands the chat to a person when:
+**Human handoff.** The assistant hands the chat to a person when:
 - the customer says agent / human / mtu
 - a complaint or refund comes up (keyword or the model's classification)
-- the bot can't answer from the shop facts (its reply would be "let me check with the team"), or the model is down
+- the assistant can't answer from the shop facts (its reply would be "let me check with the team"), or the model is down
 - there is a payment mismatch
 
 On handoff:
-- **Customer:** gets one short message saying a person will message them shortly. They can **keep chatting with the bot** about products and orders, and an order in progress stays where it was.
+- **Customer:** gets one short message saying a person will message them shortly. They can **keep chatting with the assistant** about products and orders, and an order in progress stays where it was.
 - **Owner:** `OWNER_WHATSAPP` gets the phone number, the reason, the last 5 messages, a wa.me link to chat with the customer, and a **✅ Resolved** button. The customer never sees any of this. The person replies from their own WhatsApp (the test number is a Cloud API number).
 - **While the case is open:** anything else that needs a person (another unanswerable question, "agent" again, a complaint) doesn't open a new case. The customer is reminded the team already has it, and the owner gets the new message as a follow-up.
-- **Closing the case:** tap **✅ Resolved** on the alert, or send the bot "resolved 2547XXXXXXXX" from the owner's phone. Other messages from the owner's phone are treated as a normal chat, which is handy for testing. The old endpoint still works as a backup:
+- **Closing the case:** tap **✅ Resolved** on the alert, or send the assistant "resolved 2547XXXXXXXX" from the owner's phone. Other messages from the owner's phone are treated as a normal chat, which is handy for testing. The old endpoint still works as a backup:
 
 ```bash
 curl -X POST https://<host>/admin/resume/2547XXXXXXXX -H "Authorization: Bearer $ADMIN_TOKEN"
@@ -67,21 +67,21 @@ Two limits of the Meta **test number**: it can only message the 5 verified recip
 3. Meta's webhook must reach the same server. If Meta points at Render, change the callback in **WhatsApp > Configuration** to `https://<tunnel>/webhook` for the demo (same verify token), and switch it back afterwards.
 4. Quick-tunnel addresses change on every restart, so update both URLs when that happens.
 
-If Paystack's test webhook doesn't arrive, nothing breaks: after 3 minutes (or when the customer replies `PAID`) the bot verifies the transaction itself. For M-Pesa, Paystack's test-mode number is `+254 710 000 000`.
+If Paystack's test webhook doesn't arrive, nothing breaks: after 3 minutes (or when the customer replies `PAID`) the assistant verifies the transaction itself. For M-Pesa, Paystack's test-mode number is `+254 710 000 000`.
 
 ### 30-second demo
 
 Before:
-- **On Render** (the current setup): Render dashboard > **Manual Deploy > Restart service**. The free plan throws away `assistant.db` on every restart, so the bot starts with no chats, orders or handoffs. `python scripts/demo_seed.py --check` checks your local `.env` only.
+- **On Render** (the current setup): Render dashboard > **Manual Deploy > Restart service**. The free plan throws away `assistant.db` on every restart, so the assistant starts with no chats, orders or handoffs. `python scripts/demo_seed.py --check` checks your local `.env` only.
 - **On your laptop:** stop uvicorn, run `python scripts/demo_seed.py` (wipes the local chats, orders and handoffs and checks `.env`), then start uvicorn and the tunnel.
 
 From a verified phone:
 
-1. **Question:** "Mko na kitu ya kulala?" → the bot suggests sleep products with prices.
+1. **Question:** "Mko na kitu ya kulala?" → the assistant suggests sleep products with prices.
 2. **Order:** "Nataka Lavender Sleep Sachet mbili" → delivery menu → `1` → summary (2 x KES 300 + KES 50 = **KES 650**) → `YES`.
 3. **M-Pesa prompt:** `YES` to charge your WhatsApp number (or send `0710 000 000`, the Paystack test number) → "Check your phone 📱".
 4. **Paid:** when `charge.success` arrives (or you reply `PAID`), you get "✅ Payment received" and the owner's phone gets "💰 New paid order".
-5. **Handoff:** "Nataka kuongea na agent" → "mtu atakutumia message soon", and the owner gets the alert with the last 5 messages and a ✅ Resolved button. The bot keeps answering other questions; tap Resolved to close the case.
+5. **Handoff:** "Nataka kuongea na agent" → "mtu atakutumia message soon", and the owner gets the alert with the last 5 messages and a ✅ Resolved button. The assistant keeps answering other questions; tap Resolved to close the case.
 
 ## Setup (WSL Ubuntu, Python 3.12)
 
@@ -136,7 +136,7 @@ Copy the `https://...` address it prints. Your webhook URL is that address plus 
 
 ## Connect the Meta test number
 
-Use Meta's free **test number** while building. Don't connect a business's real WhatsApp number until the bot has been checked with real products.
+Use Meta's free **test number** while building. Don't connect a business's real WhatsApp number until the assistant has been checked with real products.
 
 1. Go to [developers.facebook.com](https://developers.facebook.com) > **My Apps** > **Create app** > type **Business**, then add the **WhatsApp** product.
 2. **WhatsApp > API Setup**:
@@ -169,7 +169,7 @@ If messages reach Meta but never reach the server, the WhatsApp Business Account
 All business details are in a YAML file. The code doesn't need to change.
 
 1. Copy `data/goherbal.yaml` to `data/<client>.yaml`.
-2. Fill in name, description, location, hours, delivery, payment methods, handoff phone, the fixed messages (`fallback`, `non_text`, optional `handoff`) and the products. Set any fact you don't know to `null`; the bot will then say it will check with the team instead of guessing.
+2. Fill in name, description, location, hours, delivery, payment methods, handoff phone, the fixed messages (`fallback`, `non_text`, optional `handoff`) and the products. Set any fact you don't know to `null`; the assistant will then say it will check with the team instead of guessing.
 3. Set `BUSINESS_FILE=data/<client>.yaml` in that deployment's `.env`.
 4. Check the answers with `python -m app.chat --reset` before connecting a number.
 

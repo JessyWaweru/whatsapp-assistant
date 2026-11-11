@@ -84,7 +84,7 @@ class Business(BaseModel):
 
     @property
     def real_products(self) -> list[Product]:
-        """Products the bot may talk about (placeholders are hidden)."""
+        """Products the assistant may talk about (placeholders are hidden)."""
         return [p for p in self.products if not p.placeholder]
 
     def facts_text(self) -> str:
