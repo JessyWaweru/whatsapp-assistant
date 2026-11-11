@@ -36,11 +36,17 @@ Each step has **tap buttons**: a "Choose delivery" list, then [💳 Pay with M-P
 - the bot can't answer from the shop facts (its reply would be "let me check with the team"), or the model is down
 - there is a payment mismatch
 
-On handoff the bot stops replying to that number but keeps saving its messages. `OWNER_WHATSAPP` gets the phone number, a wa.me link, the reason and the last 5 messages, and the customer is told a person will reply shortly. The test number is a Cloud API number, so the person replies from their own WhatsApp. To give the chat back to the bot:
+On handoff:
+- **Customer:** gets one short message saying a person will message them shortly. They can **keep chatting with the bot** about products and orders, and an order in progress stays where it was.
+- **Owner:** `OWNER_WHATSAPP` gets the phone number, the reason, the last 5 messages, a wa.me link to chat with the customer, and a **✅ Resolved** button. The customer never sees any of this. The person replies from their own WhatsApp (the test number is a Cloud API number).
+- **While the case is open:** anything else that needs a person (another unanswerable question, "agent" again, a complaint) doesn't open a new case. The customer is reminded the team already has it, and the owner gets the new message as a follow-up.
+- **Closing the case:** tap **✅ Resolved** on the alert, or send the bot "resolved 2547XXXXXXXX" from the owner's phone. Other messages from the owner's phone are treated as a normal chat, which is handy for testing. The old endpoint still works as a backup:
 
 ```bash
 curl -X POST https://<host>/admin/resume/2547XXXXXXXX -H "Authorization: Bearer $ADMIN_TOKEN"
 ```
+
+**Language:** each customer gets fixed messages (order steps, buttons, receipts, handoff) in one language only: casual Kenyan Swahili/Sheng if they write that way, English otherwise. It's remembered per phone and follows them if they switch. The wording lives in `app/texts.py`; the business-specific ones (`fallback`, `non_text`, `handoff` and their `_sw` versions) are in the YAML.
 
 ### New settings (`.env`)
 
@@ -75,7 +81,7 @@ From a verified phone:
 2. **Order:** "Nataka Lavender Sleep Sachet mbili" → delivery menu → `1` → summary (2 x KES 300 + KES 50 = **KES 650**) → `YES`.
 3. **M-Pesa prompt:** `YES` to charge your WhatsApp number (or send `0710 000 000`, the Paystack test number) → "Check your phone 📱".
 4. **Paid:** when `charge.success` arrives (or you reply `PAID`), you get "✅ Payment received" and the owner's phone gets "💰 New paid order".
-5. **Handoff:** "Nataka kuongea na agent" → "a person will reply shortly", the owner gets the alert with the last 5 messages, and the bot goes quiet. Resume with the `curl` above.
+5. **Handoff:** "Nataka kuongea na agent" → "mtu atakutumia message soon", and the owner gets the alert with the last 5 messages and a ✅ Resolved button. The bot keeps answering other questions; tap Resolved to close the case.
 
 ## Setup (WSL Ubuntu, Python 3.12)
 
@@ -183,7 +189,8 @@ app/assistant.py   the reply pipeline used by both WhatsApp and the CLI
 app/whatsapp.py    signature check, webhook parsing, sending replies
 app/main.py        FastAPI: WhatsApp webhook, Paystack webhook, admin resume, payment sweeper
 app/chat.py        local terminal chat (questions only; ordering runs over WhatsApp)
-app/flow.py        conversation: order steps, CANCEL/RETRY, payment rules, handoff
+app/flow.py        conversation: order steps, CANCEL/RETRY, payment rules, handoff cases
+app/texts.py       customer-facing wording in English and Swahili (one language per customer)
 app/intent.py      Claude structured output: intent + product + quantity (never prices)
 app/orders.py      Order, OrderItem and per-phone Conversation tables
 app/paystack.py    M-Pesa charge, transaction verify, webhook signature

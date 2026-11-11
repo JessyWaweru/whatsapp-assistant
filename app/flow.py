@@ -22,6 +22,7 @@ from app.orders import (
 )
 from app.paystack import PaystackClient
 from app.phone import normalise_mpesa_phone
+from app.texts import guess_language, t
 from app.whatsapp import WhatsAppClient
 
 log = logging.getLogger(__name__)
@@ -67,12 +68,40 @@ class Flow:
             text = f"{text}\n\n{footer}" if footer else text
         await self.wa.send_text(phone, text)
 
-    async def alert_owner(self, text: str) -> None:
-        owner = re.sub(r"\D", "", self.settings.owner_whatsapp)
-        if not owner:
+    @property
+    def owner(self) -> str:
+        return re.sub(r"\D", "", self.settings.owner_whatsapp)
+
+    async def alert_owner(self, text: str, resolve_phone: str | None = None) -> None:
+        """Message the owner. Handoff alerts get a ✅ Resolved button that closes the case."""
+        if not self.owner:
             log.warning("OWNER_WHATSAPP is not set; owner alert not sent")
             return
-        await self.wa.send_text(owner, text)
+        if resolve_phone:
+            sent = await self.wa.send_buttons(self.owner, text, [(f"resolve:{resolve_phone}", "✅ Resolved")],
+                                              footer=f"Or type: resolved {resolve_phone}")
+            if sent:
+                return
+            text = f"{text}\n\nWhen it's sorted, reply: resolved {resolve_phone}"
+        await self.wa.send_text(self.owner, text)
+
+    async def _owner_command(self, phone: str, text: str | None, reply_id: str | None) -> bool:
+        """The owner closes a handoff case from WhatsApp: the ✅ Resolved button, or typing
+        "resolved 2547...". Anything else from the owner's phone is a normal chat (handy for testing)."""
+        if not self.owner or phone != self.owner:
+            return False
+        target = None
+        if reply_id and reply_id.startswith("resolve:"):
+            target = reply_id.split(":", 1)[1]
+        elif text:
+            m = re.fullmatch(r"\s*(?:resolved?|resume|done)\s+\+?([\d ]{9,20})\s*", text.lower())
+            target = re.sub(r"\D", "", m.group(1)) if m else None
+        if not target:
+            return False
+        was_open = self.resume(target)
+        await self.wa.send_text(self.owner, f"✅ Case closed for +{target}." if was_open
+                                else f"There was no open case for +{target}.")
+        return True
 
     def order_lines(self, order: Order) -> str:
         """The receipt block, in WhatsApp formatting (*bold*)."""
@@ -83,50 +112,51 @@ class Flow:
         lines.append(f"━━━━━━━━━━━━\n💰 *Total: {kes(order.total_kes)}*")
         return "\n".join(lines)
 
+    def lang(self, phone: str) -> str:
+        return self.orders.conversation(phone).language
+
     def receipt(self, order: Order) -> str:
         return f"🧾 *Order #{order.id}*\n\n{self.order_lines(order)}"
 
     async def send_delivery_menu(self, phone: str, order: Order) -> None:
-        options = self.business.delivery
+        lg = self.lang(phone)
         lines, rows = [], []
-        for n, d in enumerate(options, 1):
+        for n, d in enumerate(self.business.delivery, 1):
             fee = kes(int(round(d.price_kes)))
-            note = " (far areas may need a top-up; the team will confirm)" if d.price_is_from else ""
-            lines.append(f"{n}. {d.name}: {fee}{note}")
-            rows.append((f"dlv:{order.id}:{n}", d.name, fee + (" · far areas may need a top-up" if d.price_is_from else "")))
-        body = "🚚 *How would you like to get it?* / Utapataje order?\n\n" + "\n".join(lines)
-        footer = "Or type the number, e.g. 1"
+            lines.append(f"{n}. {d.name}: {fee}{t('far_note', lg) if d.price_is_from else ''}")
+            rows.append((f"dlv:{order.id}:{n}", d.name, fee + (t("far_short", lg) if d.price_is_from else "")))
+        body = t("delivery_q", lg) + "\n\n" + "\n".join(lines)
         self.store.add_message(phone, "assistant", body)
-        if not await self.wa.send_list(phone, body, "Choose delivery", rows, footer=footer, section="Delivery"):
-            await self.wa.send_text(phone, f"{body}\n\nReply with the number.")
+        if not await self.wa.send_list(phone, body, t("list_button", lg), rows, footer=t("list_footer", lg),
+                                       section="Delivery"):
+            await self.wa.send_text(phone, f"{body}\n\n{t('list_fallback', lg)}")
 
-    def reminder(self, step: str, order: Order | None) -> str | None:
+    def reminder(self, step: str, order: Order | None, lg: str) -> str | None:
         if step == CHOOSE_DELIVERY:
-            return "Your order is waiting: reply with the delivery number, or CANCEL."
+            return t("rem_delivery", lg)
         if step == CONFIRM:
-            return "Your order is waiting: reply YES to pay with M-Pesa, or CANCEL."
+            return t("rem_confirm", lg)
         if step == ASK_PHONE:
-            return "Your order is waiting: send the M-Pesa number to charge (07XX or 01XX), or CANCEL."
+            return t("rem_phone", lg)
         if step == PAYMENT and order and order.status == FAILED:
-            return "Reply RETRY to resend the M-Pesa prompt, or CANCEL."
+            return t("rem_failed", lg)
         if step == PAYMENT and order and order.status == AWAITING_PAYMENT:
-            return "Once you've approved the M-Pesa prompt, reply PAID and I'll confirm."
+            return t("rem_waiting", lg)
         return None
 
     # ------------------------------------------------------------------ entry point
 
     async def on_message(self, phone: str, text: str | None, msg_type: str = "text",
                          reply_id: str | None = None) -> None:
+        if await self._owner_command(phone, text, reply_id):
+            return
         async with self._locks[phone]:
             conv = self.orders.conversation(phone)
-            if conv.mode == HUMAN:  # a person has this chat: record it, stay quiet
-                self.store.add_message(phone, "user", text or f"[{msg_type}]")
-                return
             if reply_id:
                 await self._handle_tap(phone, reply_id, text or "", conv)
                 return
             if not text:
-                await self.wa.send_text(phone, self.business.messages.non_text)
+                await self.wa.send_text(phone, self.business.messages.get("non_text", conv.language))
                 return
             await self._handle_text(phone, text.strip(), conv)
 
@@ -140,8 +170,7 @@ class Flow:
         action, order_id, extra = m.group(1), int(m.group(2)), m.group(3)
         if order_id != conv.order_id:
             self.store.add_message(phone, "user", title)
-            await self.say(phone, f"That button is from an older order (#{order_id}). "
-                                  "Tell me what you'd like to order and we'll start fresh.")
+            await self.say(phone, t("old_button", conv.language, id=order_id))
             return
         required = {"pay": CONFIRM, "usenum": ASK_PHONE, "dlv": CHOOSE_DELIVERY, "retry": PAYMENT, "paid": PAYMENT}
         if action in required and conv.step != required[action]:
@@ -156,8 +185,12 @@ class Flow:
         w = words(text)
         order = self.orders.get(conv.order_id)
         self.store.add_message(phone, "user", shown or text)
+        if shown is None:  # typed (not a tap): follow the customer's language
+            guessed = guess_language(text)
+            if guessed and guessed != conv.language:
+                conv = self.orders.save_conversation(phone, language=guessed)
 
-        if "cancel" in w and len(w) <= 4:
+        if ("cancel" in w or "ghairi" in w) and len(w) <= 4:
             await self.cancel(phone, order)
             return
 
@@ -182,8 +215,7 @@ class Flow:
                 if mpesa:
                     await self.charge(phone, order, mpesa)
                 else:
-                    await self.say(phone, "That doesn't look like a Kenyan M-Pesa number. Please send it like "
-                                          "0712 345 678 or 0112 345 678, or reply CANCEL.")
+                    await self.say(phone, t("bad_number", conv.language))
                 return
         elif step == PAYMENT and order:
             if order.status == FAILED and ("retry" in w or text.lower().startswith("jaribu tena")) and len(w) <= 4:
@@ -201,6 +233,9 @@ class Flow:
             return
 
         intent = await asyncio.to_thread(self.extractor.extract, text, self._history(phone))
+        # The model only adds Swahili/Sheng the word list missed; a Swahili word anywhere keeps Swahili.
+        if intent.language == "sw" and conv.language != "sw":
+            conv = self.orders.save_conversation(phone, language="sw")
         if intent.intent == "human":
             await self.handoff(phone, "Customer asked for a person")
         elif intent.intent == "complaint":
@@ -220,15 +255,15 @@ class Flow:
         if reply.unsure:
             await self.handoff(phone, "Bot couldn't answer from the shop facts")
             return
-        extra = self.reminder(step, order)
+        extra = self.reminder(step, order, self.lang(phone))
         await self.say(phone, f"{reply.text}\n\n{extra}" if extra else reply.text)
 
     # ------------------------------------------------------------------ ordering
 
     async def start_order(self, phone: str, intent: Intent, step: str, current: Order | None) -> None:
+        lg = self.lang(phone)
         if current and current.status in (AWAITING_PAYMENT, FAILED) and step == PAYMENT:
-            await self.say(phone, f"You already have order #{current.id} waiting for payment. "
-                                  f"{self.reminder(step, current)}")
+            await self.say(phone, f"{t('order_waiting', lg, id=current.id)} {self.reminder(step, current, lg)}")
             return
 
         merged: dict[str, list] = {}
@@ -236,21 +271,20 @@ class Flow:
         for line in intent.items:
             product = self.business.product_named(line.product)
             if product is None:
-                problems.append(f"I couldn't find \"{line.product}\" in our list.")
+                problems.append(t("not_found", lg, name=line.product))
             elif not product.in_stock:
-                problems.append(f"{product.name} is out of stock right now.")
+                problems.append(t("out_of_stock", lg, name=product.name))
             elif not 1 <= line.quantity <= self.settings.max_qty_per_item:
-                problems.append(f"For {product.name} I can take 1 to {self.settings.max_qty_per_item} here.")
+                problems.append(t("qty", lg, name=product.name, max=self.settings.max_qty_per_item))
             else:
                 entry = merged.setdefault(product.sku, [product.sku, product.name, int(round(product.price_kes)), 0])
                 entry[3] += line.quantity
         if problems or not merged:
-            ask = "Which product would you like, and how many? / Ungependa product gani, ngapi?"
-            await self.say(phone, "\n".join([*problems, ask]))
+            await self.say(phone, "\n".join([*problems, t("ask_product", lg)]))
             return
         too_many = [e for e in merged.values() if e[3] > self.settings.max_qty_per_item]
         if too_many:
-            await self.say(phone, f"For {too_many[0][1]} I can take 1 to {self.settings.max_qty_per_item} here.")
+            await self.say(phone, t("qty", lg, name=too_many[0][1], max=self.settings.max_qty_per_item))
             return
 
         if current and current.status == DRAFT:
@@ -281,30 +315,30 @@ class Flow:
 
     async def confirm(self, phone: str, order: Order) -> None:
         self.orders.save_conversation(phone, step=CONFIRM, order_id=order.id)
-        await self.say(phone, f"{self.receipt(order)}\n\nReady? Pay with M-Pesa below. / Lipa na M-Pesa.",
-                       buttons=[(f"pay:{order.id}", "💳 Pay with M-Pesa"), (f"cancel:{order.id}", "❌ Cancel")],
-                       footer="Or type YES to pay, CANCEL to stop")
+        lg = self.lang(phone)
+        await self.say(phone, f"{self.receipt(order)}\n\n{t('confirm', lg)}",
+                       buttons=[(f"pay:{order.id}", t("btn_pay", lg)), (f"cancel:{order.id}", t("btn_cancel", lg))],
+                       footer=t("confirm_footer", lg))
 
     async def ask_phone(self, phone: str, order: Order) -> None:
         self.orders.save_conversation(phone, step=ASK_PHONE, order_id=order.id)
+        lg = self.lang(phone)
         default = normalise_mpesa_phone(phone)
-        cancel = (f"cancel:{order.id}", "❌ Cancel")
+        cancel = (f"cancel:{order.id}", t("btn_cancel", lg))
         if default:
-            await self.say(phone, f"📱 *Which M-Pesa number should I charge?*\n\nTap below to use *+{default}*, "
-                                  "or type another number (07XX or 01XX).",
-                           buttons=[(f"usenum:{order.id}", "✅ Use this number"), cancel],
-                           footer="Or type YES to use this number")
+            await self.say(phone, f"{t('ask_phone_q', lg)}\n\n{t('ask_phone_default', lg, phone=default)}",
+                           buttons=[(f"usenum:{order.id}", t("btn_usenum", lg)), cancel],
+                           footer=t("usenum_footer", lg))
         else:
-            await self.say(phone, "📱 *Which M-Pesa number should I charge?*\n\n"
-                                  "Send a Kenyan number like 0712 345 678.", buttons=[cancel])
+            await self.say(phone, f"{t('ask_phone_q', lg)}\n\n{t('ask_phone_none', lg)}", buttons=[cancel])
 
     async def cancel(self, phone: str, order: Order | None) -> None:
-        self.orders.save_conversation(phone, step=IDLE)
+        lg = self.orders.save_conversation(phone, step=IDLE).language
         if order and self.orders.transition(order.id, OPEN_STATUSES, CANCELLED):
-            note = " If an M-Pesa prompt still pops up, just ignore it." if order.status == AWAITING_PAYMENT else ""
-            await self.say(phone, f"Order #{order.id} is cancelled.{note} / Order imecancel.")
+            note = t("cancel_note", lg) if order.status == AWAITING_PAYMENT else ""
+            await self.say(phone, t("cancelled", lg, id=order.id, note=note))
         else:
-            await self.say(phone, "There's no open order to cancel. How else can I help?")
+            await self.say(phone, t("nothing_to_cancel", lg))
 
     # ------------------------------------------------------------------ payment
 
@@ -316,21 +350,22 @@ class Flow:
             email=f"{mpesa_phone}@{self.settings.customer_email_domain}",
             reference=order.paystack_reference,
         )
+        lg = self.lang(phone)
         if result.ok:
-            await self.say(phone, f"📲 *Check your phone*\n\nAn M-Pesa prompt for *{kes(order.total_kes)}* is on its "
-                                  f"way to +{mpesa_phone}. Enter your PIN to pay. Weka PIN yako.",
-                           buttons=[(f"paid:{order.id}", "✅ I've paid"), (f"cancel:{order.id}", "❌ Cancel")],
-                           footer="Or type PAID once done")
+            await self.say(phone, t("check_phone", lg, amount=kes(order.total_kes), phone=mpesa_phone),
+                           buttons=[(f"paid:{order.id}", t("btn_paid", lg)), (f"cancel:{order.id}", t("btn_cancel", lg))],
+                           footer=t("paid_footer", lg))
         elif self.orders.transition(order.id, (AWAITING_PAYMENT,), FAILED):
-            await self.say(phone, "⚠️ Sorry, I couldn't send the M-Pesa prompt.", buttons=self._retry_buttons(order),
-                           footer="Or type RETRY or CANCEL")
+            await self.say(phone, t("charge_failed", lg), buttons=self._retry_buttons(order, lg),
+                           footer=t("retry_footer", lg))
 
-    def _retry_buttons(self, order: Order) -> list[tuple[str, str]]:
-        return [(f"retry:{order.id}", "🔁 Retry"), (f"cancel:{order.id}", "❌ Cancel")]
+    def _retry_buttons(self, order: Order, lg: str) -> list[tuple[str, str]]:
+        return [(f"retry:{order.id}", t("btn_retry", lg)), (f"cancel:{order.id}", t("btn_cancel", lg))]
 
     async def check_payment(self, order: Order, by_customer: bool = False) -> None:
         """Verify fallback: ask Paystack directly (no webhook in time, or the customer says they paid)."""
         phone = order.wa_phone
+        lg = self.lang(phone)
         result = await self.paystack.verify(order.paystack_reference)
         if result.found and result.status == "success":
             await self.settle(order.paystack_reference, result.amount, result.currency)
@@ -339,11 +374,11 @@ class Flow:
         timed_out = not by_customer and result.found  # still pending after the wait: treat the prompt as expired
         if definitely_failed or timed_out:
             if self.orders.transition(order.id, (AWAITING_PAYMENT,), FAILED) or by_customer:
-                await self.say(phone, "⚠️ The M-Pesa payment didn't go through. Tap Retry to resend the prompt.",
-                               buttons=self._retry_buttons(order), footer="Or type RETRY or CANCEL")
+                await self.say(phone, t("pay_failed", lg), buttons=self._retry_buttons(order, lg),
+                               footer=t("retry_footer", lg))
             return
         if by_customer:
-            await self.say(phone, "I haven't received the payment yet. I'll confirm here as soon as it comes in.")
+            await self.say(phone, t("not_yet", lg))
 
     async def sweep(self, now: datetime | None = None) -> None:
         """Payments with no webhook after N minutes: verify them with Paystack."""
@@ -373,41 +408,55 @@ class Flow:
         else:
             problem = f"payment arrived but the order was already {order.status}"
         if self.orders.transition(order.id, (DRAFT, AWAITING_PAYMENT, FAILED, CANCELLED), HANDOFF):
-            await self.handoff(order.wa_phone, f"Payment problem on order #{order.id} ({reference}): {problem}")
+            await self.handoff(order.wa_phone, f"Payment problem on order #{order.id} ({reference}): {problem}",
+                               from_customer=False)
 
     async def on_paid(self, order: Order) -> None:
         conv = self.orders.conversation(order.wa_phone)
         if conv.order_id == order.id:
             self.orders.save_conversation(order.wa_phone, step=IDLE)
         summary = self.order_lines(order)
-        await self.say(order.wa_phone, f"✅ *Payment received, asante!*\n\n{self.receipt(order)}\n"
-                                       f"M-Pesa: +{order.mpesa_phone}\n\n"
-                                       "The team will contact you to arrange delivery. 🙏")
+        lg = conv.language
+        await self.say(order.wa_phone, f"{t('paid', lg)}\n\n{self.receipt(order)}\n"
+                                       f"M-Pesa: +{order.mpesa_phone}\n\n{t('paid_after', lg)}")
         await self.alert_owner(f"💰 New paid order #{order.id} from +{order.wa_phone} "
                                f"(M-Pesa +{order.mpesa_phone})\n{summary}\nPaystack ref: {order.paystack_reference}")
 
     # ------------------------------------------------------------------ handoff
 
-    async def handoff(self, phone: str, reason: str) -> None:
+    async def handoff(self, phone: str, reason: str, from_customer: bool = True) -> None:
+        """Open a case for a person. The bot keeps chatting about everything else; while the case
+        is open, anything else that needs a person is forwarded to the owner instead of a new case."""
         conv = self.orders.conversation(phone)
-        already = conv.mode == HUMAN
-        order = self.orders.get(conv.order_id)
-        if order and order.status == DRAFT:
-            self.orders.transition(order.id, (DRAFT,), HANDOFF)
-        self.orders.save_conversation(phone, mode=HUMAN, step=IDLE, handoff_reason=reason)
+        lg = conv.language
+        if conv.mode == HUMAN:  # case already open
+            last = self.store.recent_messages(phone, limit=1)
+            said = f"\nCustomer: {last[0].content[:300]}" if from_customer and last else ""
+            await self.alert_owner(f"➕ More for the open case with +{phone}\nReason: {reason}{said}\n\n"
+                                   f"Chat with them: https://wa.me/{phone}", resolve_phone=phone)
+            if from_customer:
+                await self.say(phone, self._with_reminder(t("still_with_team", lg), conv))
+            return
+        self.orders.save_conversation(phone, mode=HUMAN, handoff_reason=reason)
         last = self.store.recent_messages(phone, limit=5)
         transcript = "\n".join(
             f"{'Customer' if m.role == 'user' else 'Bot'}: {m.content[:200]}" for m in last
         ) or "(no messages)"
         await self.alert_owner(
-            f"🙋 Handoff: +{phone} (https://wa.me/{phone})\nReason: {reason}\n\nLast messages:\n{transcript}\n\n"
-            f"The bot is now quiet for this number. Reply to them yourself, then resume the bot with "
-            f"POST /admin/resume/{phone}"
+            f"🙋 *Customer needs a person*\n+{phone}\nReason: {reason}\n\nLast messages:\n{transcript}\n\n"
+            f"Chat with them: https://wa.me/{phone}\nThe bot keeps helping them with other things. "
+            "Tap Resolved when you've sorted it.",
+            resolve_phone=phone,
         )
-        if not already:
-            await self.say(phone, self.business.messages.handoff)
+        await self.say(phone, self._with_reminder(self.business.messages.get("handoff", lg), conv))
+
+    def _with_reminder(self, text: str, conv) -> str:
+        """If they're mid-order, remind them it's still waiting."""
+        extra = self.reminder(conv.step, self.orders.get(conv.order_id), conv.language)
+        return f"{text}\n\n{extra}" if extra else text
 
     def resume(self, phone: str) -> bool:
+        """Close the handoff case. Returns whether one was open."""
         conv = self.orders.conversation(phone)
-        self.orders.save_conversation(phone, mode=BOT, step=IDLE, handoff_reason=None)
+        self.orders.save_conversation(phone, mode=BOT, handoff_reason=None)
         return conv.mode == HUMAN

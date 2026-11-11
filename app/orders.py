@@ -6,7 +6,7 @@ Everything a half-finished order needs lives here, so a restart doesn't lose it.
 import secrets
 from datetime import datetime, timedelta
 
-from sqlalchemy import update
+from sqlalchemy import inspect, text, update
 from sqlmodel import Field, Session, SQLModel, select
 
 from app.config import TIMEZONE
@@ -59,10 +59,11 @@ class OrderItem(SQLModel, table=True):
 
 class Conversation(SQLModel, table=True):
     phone: str = Field(primary_key=True)
-    mode: str = BOT  # "handoff" = a person is handling this chat; the bot stays quiet
+    mode: str = BOT  # "handoff" = an open case for a person; the bot still chats about other things
     step: str = IDLE
     order_id: int | None = None
     handoff_reason: str | None = None
+    language: str = "en"  # "en" or "sw": the language fixed messages go out in
     updated_at: datetime = Field(default_factory=_now)
 
 
@@ -70,6 +71,14 @@ class OrderBook:
     def __init__(self, engine):
         self.engine = engine
         SQLModel.metadata.create_all(engine)
+        self._add_missing_columns()
+
+    def _add_missing_columns(self) -> None:
+        """create_all doesn't add columns to existing tables; add the ones introduced later."""
+        with self.engine.begin() as conn:
+            cols = {c["name"] for c in inspect(conn).get_columns("conversation")}
+            if "language" not in cols:
+                conn.execute(text("ALTER TABLE conversation ADD COLUMN language VARCHAR NOT NULL DEFAULT 'en'"))
 
     # --- conversations ---
 

@@ -29,6 +29,7 @@ class OrderLine:
 class Intent:
     intent: str = "question"
     items: list[OrderLine] = field(default_factory=list)
+    language: str | None = None  # "en" or "sw" (Swahili/Sheng); None if unknown
 
 
 class IntentExtractor(Protocol):
@@ -45,6 +46,7 @@ Classify the customer's LATEST message:
 For "order", list each product they want, using the EXACT name from the catalogue, and the quantity
 (default 1 if they don't say; "mbili" = 2, "tatu" = 3). Earlier messages show what "hiyo"/"that one" means.
 If they want to order but name nothing from the catalogue, return "order" with no items.
+language: "sw" if the latest message is in Swahili or Sheng (even mixed with English), otherwise "en".
 
 CATALOGUE:
 {names}"""
@@ -56,6 +58,7 @@ def _schema(names: list[str]) -> dict:
         "type": "object",
         "properties": {
             "intent": {"type": "string", "enum": list(INTENTS)},
+            "language": {"type": "string", "enum": ["en", "sw"]},
             "items": {
                 "type": "array",
                 "items": {
@@ -66,7 +69,7 @@ def _schema(names: list[str]) -> dict:
                 },
             },
         },
-        "required": ["intent", "items"],
+        "required": ["intent", "items", "language"],
         "additionalProperties": False,
     }
 
@@ -80,7 +83,8 @@ def parse_intent(raw: dict) -> Intent:
             items.append(OrderLine(str(it["product"]), int(it["quantity"])))
         except (KeyError, TypeError, ValueError):
             continue
-    return Intent(intent, items)
+    language = raw.get("language") if raw.get("language") in ("en", "sw") else None
+    return Intent(intent, items, language)
 
 
 class AnthropicIntentExtractor:

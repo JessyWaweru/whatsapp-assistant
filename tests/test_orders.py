@@ -67,7 +67,7 @@ def want(fake_anthropic, *items):
 def order_until_awaiting(client, fake_anthropic):
     """2 x Test Chamomile Night Tea (KES 100) + rider (KES 150) = KES 350, charged to the WhatsApp number."""
     want(fake_anthropic, ("Test Chamomile Night Tea", 2))
-    send(client, "Nataka chamomile mbili")
+    send(client, "I want two chamomile teas")
     send(client, "2")
     send(client, "YES")
     send(client, "yes")
@@ -396,20 +396,79 @@ def test_order_state_survives_restart(settings, fake_anthropic, fake_meta, fake_
 
 # --- human handoff ---
 
-def test_agent_request_hands_off_and_bot_goes_quiet(client, fake_anthropic, fake_meta):
+def test_handoff_alerts_owner_and_customer_sees_only_a_short_message(client, fake_anthropic, fake_meta):
     send(client, "Bei ya chai?")
     send(client, "Nataka kuongea na mtu")
-    [alert] = texts_to(fake_meta, OWNER)
-    assert "+254712345678" in alert and "Customer asked for a person" in alert
-    assert "Customer: Bei ya chai?" in alert and "Customer: Nataka kuongea na mtu" in alert
-    assert "person will reply" in texts_to(fake_meta, CUSTOMER)[-1]
+    alert = last_to(fake_meta, OWNER)
+    text = body(alert)
+    assert "Customer needs a person" in text and "+254712345678" in text and "Customer asked for a person" in text
+    assert "Customer: Bei ya chai?" in text and "Customer: Nataka kuongea na mtu" in text
+    assert "https://wa.me/254712345678" in text and "POST" not in text
+    assert button_ids(alert) == [f"resolve:{CUSTOMER}"]
+    customer_side = everything_sent_to(fake_meta)
+    assert "Reason" not in customer_side and "wa.me" not in customer_side and "Last messages" not in customer_side
+    assert texts_to(fake_meta, CUSTOMER)[-1].startswith("Sure! I've passed this to the team")
 
-    sent, asked = len(fake_meta.sent_texts), len(fake_anthropic.requests) + len(fake_anthropic.intent_requests)
-    send(client, "Hello? Are you there?")
-    assert len(fake_meta.sent_texts) == sent
-    assert len(fake_anthropic.requests) + len(fake_anthropic.intent_requests) == asked
-    # ...but the message is kept for the person taking over
-    assert client.app.state.assistant.store.recent_messages(CUSTOMER, 1)[0].content == "Hello? Are you there?"
+
+def test_bot_keeps_helping_during_a_handoff(client, fake_anthropic, fake_meta):
+    send(client, "agent")
+    fake_anthropic.reply = "Our chamomile tea is KES 100."
+    send(client, "How much is the chamomile tea?")
+    assert texts_to(fake_meta, CUSTOMER)[-1] == "Our chamomile tea is KES 100."
+    want(fake_anthropic, ("Test Ginger Digest Tea", 1))
+    send(client, "I want one ginger tea")  # ordering still works too
+    assert orders(client)[-1].status == "draft"
+    assert len(texts_to(fake_meta, OWNER)) == 1  # nothing new for the owner
+
+
+def test_second_human_need_during_open_case_is_forwarded_not_reopened(client, fake_anthropic, fake_meta):
+    send(client, "agent")
+    fake_anthropic.reply = "Hmm, let me check with the team on that."
+    send(client, "Can you deliver to Kisumu tomorrow?")
+    assert texts_to(fake_meta, CUSTOMER)[-1].startswith("I've already passed this to the team")
+    alerts = texts_to(fake_meta, OWNER)
+    assert len(alerts) == 2 and "More for the open case" in alerts[1]
+    assert "Customer: Can you deliver to Kisumu tomorrow?" in alerts[1]
+    assert texts_to(fake_meta, CUSTOMER).count(texts_to(fake_meta, CUSTOMER)[0]) == 1  # no second handoff message
+
+
+def test_handoff_mid_order_keeps_the_order(client, fake_anthropic, fake_meta):
+    want(fake_anthropic, ("Test Ginger Digest Tea", 1))
+    send(client, "I want ginger tea")
+    send(client, "1")
+    send(client, "I want a refund for my last order")
+    assert texts_to(fake_meta, CUSTOMER)[-1].endswith("reply YES to pay with M-Pesa, or CANCEL.")
+    send(client, "yes")
+    assert "Which M-Pesa number" in texts_to(fake_meta, CUSTOMER)[-1]
+
+
+def test_owner_resolves_case_with_button(client, fake_anthropic, fake_meta):
+    send(client, "agent")
+    tap(client, f"resolve:{CUSTOMER}", "✅ Resolved", sender=OWNER)
+    assert conv(client).mode == "bot"
+    assert texts_to(fake_meta, OWNER)[-1] == "✅ Case closed for +254712345678."
+    send(client, "agent")  # a new problem later opens a new case
+    assert "Customer needs a person" in texts_to(fake_meta, OWNER)[-1]
+
+
+def test_owner_resolves_case_by_typing(client, fake_meta):
+    send(client, "agent")
+    send(client, "Resolved +254 712 345 678", sender=OWNER)
+    assert conv(client).mode == "bot"
+    send(client, "resolved 254712345678", sender=OWNER)
+    assert "no open case" in texts_to(fake_meta, OWNER)[-1]
+
+
+def test_customer_cannot_close_their_own_case(client, fake_meta):
+    send(client, "agent")
+    tap(client, f"resolve:{CUSTOMER}", "✅ Resolved")
+    send(client, f"resolved {CUSTOMER}")
+    assert conv(client).mode == "handoff"
+
+
+def test_owner_can_also_chat_as_a_customer(client, fake_anthropic, fake_meta):
+    send(client, "Do you have something for sleep?", sender=OWNER)  # testing from the owner phone
+    assert texts_to(fake_meta, OWNER)[-1] == fake_anthropic.reply
 
 
 @pytest.mark.parametrize("text", ["agent", "I want a human", "I need a refund", "I have a complaint"])
@@ -450,9 +509,6 @@ def test_admin_resume_requires_token(client, fake_meta):
     r = client.post("/admin/resume/+254712345678", headers={"Authorization": f"Bearer {ADMIN_TOKEN}"})
     assert r.status_code == 200 and r.json() == {"ok": True, "phone": CUSTOMER, "was_in_handoff": True}
     assert conv(client).mode == "bot"
-    sent = len(fake_meta.sent_texts)
-    send(client, "Bei ya chai?")
-    assert len(fake_meta.sent_texts) == sent + 1
 
 
 def test_admin_resume_disabled_without_admin_token(settings, fake_anthropic):
@@ -472,7 +528,7 @@ def tap(client, reply_id: str, title: str, kind: str = "button_reply", sender: s
 
 def test_whole_order_by_tapping(client, fake_anthropic, fake_meta, fake_paystack):
     want(fake_anthropic, ("Test Chamomile Night Tea", 2))
-    send(client, "Nataka chamomile mbili")
+    send(client, "I want two chamomile teas")
     menu = last_to(fake_meta)["interactive"]
     assert menu["type"] == "list" and menu["action"]["button"] == "Choose delivery"
     rows = menu["action"]["sections"][0]["rows"]
@@ -555,3 +611,99 @@ def test_parse_interactive_reply():
            "interactive": {"type": "list_reply", "list_reply": {"id": "dlv:3:1", "title": "Pick-up in town"}}}
     [m] = parse_messages(webhook_payload(msg))
     assert (m.type, m.text, m.reply_id) == ("interactive", "Pick-up in town", "dlv:3:1")
+
+
+# --- one language per customer ---
+
+SWAHILI_MARKERS = ("Utapataje", "Lipa na M-Pesa", "Cheki simu", "Malipo", "imecancel", "Chagua")
+ENGLISH_MARKERS = ("How would you like", "Pay with M-Pesa", "Check your phone", "Payment received", "is cancelled")
+
+
+def everything_sent_to(fake_meta, phone=CUSTOMER) -> str:
+    parts = []
+    for m in fake_meta.sent_messages:
+        if m["to"] != phone:
+            continue
+        parts.append(body(m))
+        if m["type"] == "interactive":
+            inter = m["interactive"]
+            parts.append(inter.get("footer", {}).get("text", ""))
+            action = inter["action"]
+            parts += [b["reply"]["title"] for b in action.get("buttons", [])]
+            parts.append(action.get("button", ""))
+    return "\n".join(parts)
+
+
+def test_swahili_customer_gets_only_swahili(client, fake_anthropic, fake_meta, fake_paystack):
+    want(fake_anthropic, ("Test Chamomile Night Tea", 2))
+    send(client, "Nataka chamomile mbili")
+    assert last_to(fake_meta)["interactive"]["action"]["button"] == "Chagua delivery"
+    send(client, "1")
+    assert [b["reply"]["title"] for b in last_to(fake_meta)["interactive"]["action"]["buttons"]] == \
+        ["💳 Lipa na M-Pesa", "❌ Cancel"]
+    send(client, "ndio")
+    send(client, "ndio")
+    assert fake_paystack.charges  # NDIO works like YES
+    paystack_event(client, orders(client)[-1].paystack_reference, 25000)
+    sent = everything_sent_to(fake_meta)
+    assert "Malipo yamefika" in sent and "Cheki simu yako" in sent
+    assert not any(marker in sent for marker in ENGLISH_MARKERS), sent
+    assert " / " not in sent  # never both languages glued together
+
+
+def test_english_customer_gets_only_english(client, fake_anthropic, fake_meta):
+    order_until_awaiting(client, fake_anthropic)
+    send(client, "cancel")
+    sent = everything_sent_to(fake_meta)
+    assert "Check your phone" in sent and "is cancelled" in sent
+    assert not any(marker in sent for marker in SWAHILI_MARKERS), sent
+
+
+def test_language_follows_the_customer(client, fake_anthropic, fake_meta):
+    send(client, "Mko na kitu ya kulala?")
+    assert conv(client).language == "sw"
+    send(client, "1")  # short replies give no signal: language stays
+    assert conv(client).language == "sw"
+    send(client, "Actually, can you tell me about delivery options?")
+    assert conv(client).language == "en"
+
+
+def test_model_language_overrides_the_word_list(client, fake_anthropic):
+    fake_anthropic.intent = {"intent": "question", "items": [], "language": "sw"}
+    send(client, "Yo, what's good with the lavender fam")  # Sheng-ish, no listed Swahili words
+    assert conv(client).language == "sw"
+
+
+def test_ghairi_cancels(client, fake_anthropic, fake_meta):
+    want(fake_anthropic, ("Test Ginger Digest Tea", 1))
+    send(client, "Nataka ginger")
+    send(client, "ghairi")
+    assert orders(client)[-1].status == CANCELLED
+    assert "imecancel" in texts_to(fake_meta, CUSTOMER)[-1]
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Nataka moringa mbili", "sw"),
+    ("Bei ya chai ni ngapi?", "sw"),
+    ("Niaje msee", "sw"),
+    ("I would like two moringa please", "en"),
+    ("1", None),
+    ("yes", None),
+    ("ok thanks", None),
+])
+def test_guess_language(text, expected):
+    from app.texts import guess_language
+    assert guess_language(text) == expected
+
+
+def test_old_database_gets_language_column(tmp_path):
+    from sqlalchemy import create_engine, inspect, text
+    from app.orders import OrderBook
+    engine = create_engine(f"sqlite:///{tmp_path / 'old.db'}")
+    with engine.begin() as c:  # the day-2 table as it was before languages
+        c.execute(text("CREATE TABLE conversation (phone VARCHAR PRIMARY KEY, mode VARCHAR, step VARCHAR, "
+                       "order_id INTEGER, handoff_reason VARCHAR, updated_at DATETIME)"))
+        c.execute(text("INSERT INTO conversation VALUES ('254700000000', 'bot', 'idle', NULL, NULL, NULL)"))
+    book = OrderBook(engine)
+    assert "language" in {col["name"] for col in inspect(engine).get_columns("conversation")}
+    assert book.conversation("254700000000").language == "en"

@@ -26,9 +26,14 @@ payment_methods:
   - Card, via the website checkout
 
 # Fixed replies that don't go through the model.
+# One language per customer: the *_sw version goes to people writing Swahili/Sheng.
 messages:
-  fallback: "Asante for your message! Let me check with the team and get back to you shortly. / Wacha nicheki na team, nitakurudia soon."
-  non_text: "Thanks! I can only read text for now, please type your question. / Sorry, siwezi fungua picha ama voice notes bado. Tafadhali type swali lako."
+  fallback: "Thanks for your message! Let me check with the team and get back to you shortly."
+  fallback_sw: "Asante! Wacha nicheki na team, nitakurudia soon."
+  non_text: "Thanks! I can only read text for now, please type your question."
+  non_text_sw: "Sorry, siwezi fungua picha ama voice notes bado. Tafadhali type swali lako."
+  handoff: "Sure! I've passed this to the team, and a person will message you shortly. Meanwhile you can keep chatting with me about products and orders."
+  handoff_sw: "Sawa! Nimepeana hii kwa team, mtu atakutumia message soon. Kwa sasa unaweza endelea kuniuliza kuhusu products na orders."
 
 # PRODUCTS: from the live shop API (api.goherbal.health/api/products/), synced 2026-11-09.
 # benefits = the shop's short description + "how it helps"; how_to_use = its usage instructions.

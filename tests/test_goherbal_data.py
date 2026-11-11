@@ -24,3 +24,10 @@ def test_goherbal_has_real_products_and_no_placeholders():
 def test_goherbal_retrieval_in_swahili_and_english(question, expected):
     top = BM25Retriever(BUSINESS.real_products).search(question, k=5)
     assert top and top[0].name in expected, [p.name for p in top]
+
+
+def test_goherbal_fixed_messages_are_one_language_each():
+    m = BUSINESS.messages
+    for name in ("fallback", "non_text", "handoff"):
+        assert " / " not in m.get(name, "en") and " / " not in m.get(name, "sw")
+        assert m.get(name, "sw") != m.get(name, "en")  # a real Swahili version exists

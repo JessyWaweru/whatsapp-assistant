@@ -10,6 +10,7 @@ from app.business import Business
 from app.config import TIMEZONE
 from app.llm import LLMError, Responder
 from app.retrieval import ProductRetriever
+from app.texts import guess_language
 from app.store import Store
 
 log = logging.getLogger(__name__)
@@ -105,7 +106,7 @@ class Assistant:
             unsure = any(p in answer.lower() for p in UNSURE_PHRASES)
         except LLMError as e:
             log.warning("LLM failed for %s: %s", phone, e)
-            answer, unsure = self.business.messages.fallback, True
+            answer, unsure = self.business.messages.get("fallback", guess_language(text)), True
         if save_answer:
             self.store.add_message(phone, "assistant", answer)
         return Reply(answer, unsure)

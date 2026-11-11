@@ -8,7 +8,8 @@ from pydantic import BaseModel, Field
 
 DEFAULT_FALLBACK = "Thanks for your message! Let me check with the team and get back to you shortly."
 DEFAULT_NON_TEXT = "Thanks! I can only read text for now. Please type your question."
-DEFAULT_HANDOFF = "Sawa! I've passed your chat to the team. A person will reply to you shortly. / Mtu wa team atakujibu soon."
+DEFAULT_HANDOFF = ("Sure! I've passed this to the team, and a person will message you shortly. "
+                   "Meanwhile you can keep chatting with me about products and orders.")
 UNKNOWN = "Not provided (say: let me check with the team)"
 
 
@@ -53,9 +54,18 @@ class DeliveryOption(BaseModel):
 
 
 class FixedMessages(BaseModel):
+    """English by default; optional *_sw versions are used for customers writing Swahili/Sheng."""
     fallback: str = DEFAULT_FALLBACK
     non_text: str = DEFAULT_NON_TEXT
     handoff: str = DEFAULT_HANDOFF
+    fallback_sw: str | None = None
+    non_text_sw: str | None = None
+    handoff_sw: str | None = None
+
+    def get(self, name: str, lang: str | None = "en") -> str:
+        if lang == "sw" and getattr(self, f"{name}_sw", None):
+            return getattr(self, f"{name}_sw")
+        return getattr(self, name)
 
 
 class Business(BaseModel):
