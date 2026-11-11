@@ -1,5 +1,6 @@
 """Business data: loaded from a YAML file so each client is just a different file."""
 
+import re
 from pathlib import Path
 
 import yaml
@@ -7,6 +8,7 @@ from pydantic import BaseModel, Field
 
 DEFAULT_FALLBACK = "Thanks for your message! Let me check with the team and get back to you shortly."
 DEFAULT_NON_TEXT = "Thanks! I can only read text for now. Please type your question."
+DEFAULT_HANDOFF = "Sawa! I've passed your chat to the team. A person will reply to you shortly. / Mtu wa team atakujibu soon."
 UNKNOWN = "Not provided (say: let me check with the team)"
 
 
@@ -19,6 +21,11 @@ class Product(BaseModel):
     in_stock: bool = True
     keywords: list[str] = Field(default_factory=list)
     placeholder: bool = False
+
+    @property
+    def sku(self) -> str:
+        """Stable id for order lines (the YAML has no SKUs, so it's the slugged name)."""
+        return re.sub(r"[^a-z0-9]+", "-", self.name.lower()).strip("-")
 
     def search_text(self) -> str:
         return " ".join([self.name, self.benefits, self.how_to_use, *self.keywords])
@@ -48,6 +55,7 @@ class DeliveryOption(BaseModel):
 class FixedMessages(BaseModel):
     fallback: str = DEFAULT_FALLBACK
     non_text: str = DEFAULT_NON_TEXT
+    handoff: str = DEFAULT_HANDOFF
 
 
 class Business(BaseModel):
@@ -90,6 +98,12 @@ class Business(BaseModel):
                 "say you will check with the team."
             )
         return "\n".join(lines)
+
+
+    def product_named(self, name: str) -> Product | None:
+        """Exact (case-insensitive) catalogue lookup. Prices always come from here."""
+        wanted = name.strip().lower()
+        return next((p for p in self.real_products if p.name.lower() == wanted), None)
 
 
 def load_business(path: str | Path) -> Business:

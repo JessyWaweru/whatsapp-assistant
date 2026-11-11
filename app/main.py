@@ -1,17 +1,23 @@
 """FastAPI app: the WhatsApp webhook. Run with: uvicorn app.main:app --port 8000"""
 
 import asyncio
+import hmac
 import json
 import logging
-from contextlib import asynccontextmanager
+import re
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import BackgroundTasks, FastAPI, Query, Request, Response
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 
 from app.assistant import Assistant
 from app.business import load_business
 from app.config import Settings, get_settings
+from app.flow import Flow
+from app.intent import AnthropicIntentExtractor, IntentExtractor
 from app.llm import AnthropicResponder, Responder
+from app.orders import OrderBook
+from app.paystack import PaystackClient, verify_paystack_signature
 from app.retrieval import BM25Retriever
 from app.store import Store
 from app.whatsapp import IncomingMessage, WhatsAppClient, parse_messages, verify_signature
@@ -39,26 +45,47 @@ def create_app(
     settings: Settings | None = None,
     llm: Responder | None = None,
     whatsapp: WhatsAppClient | None = None,
+    paystack: PaystackClient | None = None,
+    extractor: IntentExtractor | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
+    llm = llm or AnthropicResponder(settings.anthropic_api_key, settings.llm_model)
     assistant = build_assistant(settings, llm)
     wa = whatsapp or WhatsAppClient(settings.whatsapp_token, settings.whatsapp_phone_number_id)
+    ps = paystack or PaystackClient(settings.paystack_secret_key, settings.paystack_base_url)
+    flow = Flow(
+        assistant,
+        OrderBook(assistant.store.engine),
+        extractor or AnthropicIntentExtractor(llm, assistant.business),
+        wa, ps, settings,
+    )
+
+    async def sweeper() -> None:
+        while True:
+            await asyncio.sleep(settings.payment_sweep_seconds)
+            try:
+                await flow.sweep()
+            except Exception:  # keep sweeping whatever happens to one round
+                log.exception("payment sweep failed")
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        task = asyncio.create_task(sweeper()) if settings.payment_sweep_seconds > 0 else None
         yield
+        if task:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
         await wa.aclose()
+        await ps.aclose()
 
     app = FastAPI(title="whatsapp-assistant", lifespan=lifespan)
     app.state.assistant = assistant
+    app.state.flow = flow
 
     async def handle(msg: IncomingMessage) -> None:
         await wa.mark_read(msg.id)
-        if msg.type != "text" or not msg.text:
-            await wa.send_text(msg.sender, assistant.business.messages.non_text)
-            return
-        answer = await asyncio.to_thread(assistant.reply, msg.sender, msg.text)
-        await wa.send_text(msg.sender, answer)
+        await flow.on_message(msg.sender, msg.text if msg.type == "text" else None, msg.type)
 
     @app.get("/webhook")
     def verify(
@@ -84,6 +111,31 @@ def create_app(
             if assistant.store.claim_message(msg.id):  # False = Meta retried, already handled
                 background.add_task(handle, msg)
         return Response(status_code=200)  # answer Meta fast; replies go out in the background
+
+    @app.post("/paystack/webhook")
+    async def paystack_webhook(request: Request, background: BackgroundTasks):
+        body = await request.body()
+        if not verify_paystack_signature(settings.paystack_secret_key, body, request.headers.get("x-paystack-signature")):
+            return Response(status_code=401)
+        try:
+            event = json.loads(body)
+        except ValueError:
+            log.warning("Paystack webhook: signed but not JSON")
+            return Response(status_code=200)
+        if event.get("event") == "charge.success":
+            data = event.get("data") or {}
+            background.add_task(flow.settle, data.get("reference"), data.get("amount"), data.get("currency"))
+        return Response(status_code=200)  # answer Paystack fast; the work happens in the background
+
+    @app.post("/admin/resume/{phone}")
+    def admin_resume(phone: str, request: Request):
+        auth = request.headers.get("Authorization", "")
+        token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+        if not settings.admin_token or not hmac.compare_digest(token.encode(), settings.admin_token.encode()):
+            return Response(status_code=401)
+        phone = re.sub(r"\D", "", phone)
+        was_handoff = flow.resume(phone)
+        return JSONResponse({"ok": True, "phone": phone, "was_in_handoff": was_handoff})
 
     @app.get("/health")
     def health():

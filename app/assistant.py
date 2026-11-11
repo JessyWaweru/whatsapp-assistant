@@ -2,6 +2,7 @@
 
 import logging
 import re
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
@@ -26,6 +27,15 @@ def limit_words(text: str, max_words: int) -> str:
     if sentence_ends:
         return clipped[: sentence_ends[-1]].strip()
     return clipped.rstrip(",;:") + "…"
+
+
+UNSURE_PHRASES = ("check with the team", "nicheki na team", "nichek na team", "cheki na team")
+
+
+@dataclass
+class Reply:
+    text: str
+    unsure: bool  # the bot couldn't answer from the facts (or the model failed): a human should take over
 
 
 class Assistant:
@@ -80,14 +90,22 @@ class Assistant:
         return messages
 
     def reply(self, phone: str, text: str) -> str:
+        return self.answer(phone, text).text
+
+    def answer(self, phone: str, text: str, save_question: bool = True, save_answer: bool = True) -> Reply:
+        """Like reply(), but also says whether the bot was unsure (used for human handoff).
+        The WhatsApp flow saves messages itself, so it turns the saving off."""
         text = text.strip()
-        self.store.add_message(phone, "user", text)
+        if save_question:
+            self.store.add_message(phone, "user", text)
         messages = self._history(phone)
         try:
             answer = self.llm.generate(self.build_system_prompt(text, messages), messages)
             answer = limit_words(answer, self.max_words)
+            unsure = any(p in answer.lower() for p in UNSURE_PHRASES)
         except LLMError as e:
             log.warning("LLM failed for %s: %s", phone, e)
-            answer = self.business.messages.fallback
-        self.store.add_message(phone, "assistant", answer)
-        return answer
+            answer, unsure = self.business.messages.fallback, True
+        if save_answer:
+            self.store.add_message(phone, "assistant", answer)
+        return Reply(answer, unsure)

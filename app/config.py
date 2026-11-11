@@ -35,9 +35,20 @@ class Settings(BaseSettings):
     top_k_products: int = 5
     max_reply_words: int = 80
 
+    # Day 2: orders, M-Pesa via Paystack (TEST keys only), human handoff
+    paystack_secret_key: str = ""  # JBN Media sk_test_... key; never log or print it
+    paystack_base_url: str = "https://api.paystack.co"
+    customer_email_domain: str = "customers.jbnmedia.org"  # Paystack needs an email; we derive one from the phone
+    owner_whatsapp: str = ""  # gets paid-order and handoff alerts, e.g. 2547XXXXXXXX
+    admin_token: str = ""  # protects POST /admin/resume/{phone}
+    payment_verify_after_minutes: float = 3.0  # no webhook by then -> ask Paystack directly
+    payment_sweep_seconds: float = 30.0  # how often to look for such payments (0 = off)
+    max_qty_per_item: int = 20  # safety cap so a typo can't create a huge M-Pesa charge
+
     @field_validator(
         "whatsapp_token", "whatsapp_phone_number_id", "whatsapp_verify_token",
-        "whatsapp_app_secret", "anthropic_api_key", mode="before",
+        "whatsapp_app_secret", "anthropic_api_key", "paystack_secret_key", "admin_token",
+        "owner_whatsapp", mode="before",
     )
     @classmethod
     def _clean_secret(cls, v):

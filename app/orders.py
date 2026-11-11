@@ -1,0 +1,161 @@
+"""Orders and per-phone conversation state, in the same SQLite database as the chat history.
+
+Everything a half-finished order needs lives here, so a restart doesn't lose it.
+"""
+
+import secrets
+from datetime import datetime, timedelta
+
+from sqlalchemy import update
+from sqlmodel import Field, Session, SQLModel, select
+
+from app.config import TIMEZONE
+
+# Order.status
+DRAFT, AWAITING_PAYMENT, PAID, FAILED, CANCELLED, HANDOFF = (
+    "draft", "awaiting_payment", "paid", "failed", "cancelled", "handoff",
+)
+OPEN_STATUSES = (DRAFT, AWAITING_PAYMENT, FAILED)
+
+# Conversation.step: where the customer is in the order flow
+IDLE, CHOOSE_DELIVERY, CONFIRM, ASK_PHONE, PAYMENT = "idle", "choose_delivery", "confirm", "ask_phone", "payment"
+# Conversation.mode
+BOT, HUMAN = "bot", "handoff"
+
+
+def _now() -> datetime:
+    return datetime.now(TIMEZONE)
+
+
+class Order(SQLModel, table=True):
+    __tablename__ = "orders"
+    id: int | None = Field(default=None, primary_key=True)
+    wa_phone: str = Field(index=True)
+    status: str = Field(default=DRAFT, index=True)
+    total_kes: int = 0  # items + delivery, computed from the catalogue only
+    delivery_kes: int = 0
+    delivery_name: str | None = None
+    mpesa_phone: str | None = None
+    paystack_reference: str | None = Field(default=None, unique=True, index=True)
+    charged_at: datetime | None = None  # when the latest M-Pesa prompt was requested
+    created_at: datetime = Field(default_factory=_now)
+    updated_at: datetime = Field(default_factory=_now)
+
+    @property
+    def amount_subunits(self) -> int:
+        """What Paystack must report for this order (KES cents)."""
+        return self.total_kes * 100
+
+
+class OrderItem(SQLModel, table=True):
+    __tablename__ = "order_items"
+    id: int | None = Field(default=None, primary_key=True)
+    order_id: int = Field(foreign_key="orders.id", index=True)
+    sku: str
+    name: str
+    unit_price_kes: int
+    qty: int
+
+
+class Conversation(SQLModel, table=True):
+    phone: str = Field(primary_key=True)
+    mode: str = BOT  # "handoff" = a person is handling this chat; the bot stays quiet
+    step: str = IDLE
+    order_id: int | None = None
+    handoff_reason: str | None = None
+    updated_at: datetime = Field(default_factory=_now)
+
+
+class OrderBook:
+    def __init__(self, engine):
+        self.engine = engine
+        SQLModel.metadata.create_all(engine)
+
+    # --- conversations ---
+
+    def conversation(self, phone: str) -> Conversation:
+        with Session(self.engine) as s:
+            conv = s.get(Conversation, phone)
+            if conv is None:
+                conv = Conversation(phone=phone)
+                s.add(conv)
+                s.commit()
+                s.refresh(conv)
+            return conv
+
+    def save_conversation(self, phone: str, **changes) -> Conversation:
+        with Session(self.engine) as s:
+            conv = s.get(Conversation, phone) or Conversation(phone=phone)
+            for k, v in changes.items():
+                setattr(conv, k, v)
+            conv.updated_at = _now()
+            s.add(conv)
+            s.commit()
+            s.refresh(conv)
+            return conv
+
+    # --- orders ---
+
+    def create_order(self, phone: str, lines: list[tuple], delivery_name: str | None, delivery_kes: int) -> Order:
+        """lines: (sku, name, unit_price_kes, qty) tuples, already validated against the catalogue."""
+        items_total = sum(price * qty for _, _, price, qty in lines)
+        with Session(self.engine) as s:
+            order = Order(wa_phone=phone, delivery_name=delivery_name, delivery_kes=delivery_kes,
+                          total_kes=items_total + delivery_kes)
+            s.add(order)
+            s.flush()
+            for sku, name, price, qty in lines:
+                s.add(OrderItem(order_id=order.id, sku=sku, name=name, unit_price_kes=price, qty=qty))
+            s.commit()
+            s.refresh(order)
+            return order
+
+    def get(self, order_id: int | None) -> Order | None:
+        if order_id is None:
+            return None
+        with Session(self.engine) as s:
+            return s.get(Order, order_id)
+
+    def by_reference(self, reference: str) -> Order | None:
+        with Session(self.engine) as s:
+            return s.exec(select(Order).where(Order.paystack_reference == reference)).first()
+
+    def items(self, order_id: int) -> list[OrderItem]:
+        with Session(self.engine) as s:
+            return list(s.exec(select(OrderItem).where(OrderItem.order_id == order_id).order_by(OrderItem.id)).all())
+
+    def update(self, order_id: int, **changes) -> Order:
+        with Session(self.engine) as s:
+            order = s.get(Order, order_id)
+            for k, v in changes.items():
+                setattr(order, k, v)
+            order.updated_at = _now()
+            s.add(order)
+            s.commit()
+            s.refresh(order)
+            return order
+
+    def transition(self, order_id: int, from_statuses: tuple[str, ...], to_status: str) -> bool:
+        """Atomic compare-and-set on the status. Returns False if someone else got there first,
+        which is what makes repeated webhooks (and webhook + verify racing) harmless."""
+        with Session(self.engine) as s:
+            result = s.exec(
+                update(Order)
+                .where(Order.id == order_id, Order.status.in_(from_statuses))
+                .values(status=to_status, updated_at=_now())
+            )
+            s.commit()
+            return result.rowcount == 1
+
+    def start_charge(self, order_id: int, mpesa_phone: str) -> Order:
+        """New unique reference per attempt (Paystack rejects a reused one), saved BEFORE calling Paystack."""
+        reference = f"JBN-{order_id}-{secrets.token_hex(6)}"
+        return self.update(order_id, paystack_reference=reference, mpesa_phone=mpesa_phone,
+                           status=AWAITING_PAYMENT, charged_at=_now())
+
+    def overdue_payments(self, older_than_minutes: float, now: datetime | None = None) -> list[Order]:
+        cutoff = (now or _now()) - timedelta(minutes=older_than_minutes)
+        with Session(self.engine) as s:
+            return list(s.exec(
+                select(Order).where(Order.status == AWAITING_PAYMENT, Order.charged_at < cutoff)
+            ).all())
