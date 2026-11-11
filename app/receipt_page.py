@@ -20,7 +20,8 @@ def mask_phone(phone: str | None) -> str:
     return f"+{phone[:4]}•••{phone[-3:]}" if phone and len(phone) >= 9 else ""
 
 
-def receipt_html(business: Business, order: Order, items: list[OrderItem], lg: str, card_path: str) -> str:
+def receipt_html(business: Business, order: Order, items: list[OrderItem], lg: str, card_path: str,
+                 pdf_path: str | None = None) -> str:
     r, g, b = hex_to_rgb(business.brand_color)
     brand = f"rgb({r},{g},{b})"
     paid = order.status == PAID
@@ -36,6 +37,13 @@ def receipt_html(business: Business, order: Order, items: list[OrderItem], lg: s
     title = t("card_paid" if paid else "card_summary", lg)
     paid_line = (f'<p class="muted">{escape(t("page_mpesa", lg))} {escape(mask_phone(order.mpesa_phone))}</p>'
                  if paid and order.mpesa_phone else "")
+    name_line = f'<p class="name">{escape(order.customer_name)}</p>' if order.customer_name else ""
+    if order.delivery_km is not None or order.delivery_note:
+        km = f"~{order.delivery_km:g} km" if order.delivery_km is not None else ""
+        where = " · ".join(escape(p) for p in (order.delivery_place, km, order.delivery_note) if p)
+        rows += f'<tr><td colspan="2" class="muted">📍 {where}</td></tr>'
+    download = (f'<a class="btn" href="{escape(pdf_path)}" download>⬇ {escape(t("page_download", lg))}</a>'
+                if paid and pdf_path else "")
     shop = escape(business.name)
     return f"""<!doctype html>
 <html lang="{'sw' if lg == 'sw' else 'en'}">
@@ -72,6 +80,9 @@ def receipt_html(business: Business, order: Order, items: list[OrderItem], lg: s
            background: color-mix(in srgb, var(--brand) 10%, var(--card)); }}
   .total strong {{ color: var(--brand); font-size: 26px; }}
   .foot {{ text-align: center; margin-top: 18px; }}
+  .name {{ margin: 0 0 2px; font-weight: 600; }}
+  .btn {{ display: block; margin: 18px 0 0; padding: 14px; border-radius: 14px; text-align: center;
+         background: var(--brand); color: #fff; font-weight: 650; text-decoration: none; }}
 </style>
 </head>
 <body>
@@ -80,12 +91,14 @@ def receipt_html(business: Business, order: Order, items: list[OrderItem], lg: s
     <div class="head">
       <div class="row"><span class="shop">{shop}</span><span class="badge {badge_class}">{escape(t(badge_key, lg))}</span></div>
       <h1>{escape(title)}</h1>
+      {name_line}
       <p class="muted">Order #{order.id} · {escape(when(order.updated_at if paid else order.created_at))}</p>
       {paid_line}
     </div>
     <table>{rows}</table>
     <div class="total"><span class="muted">{escape(t("total", lg))}</span><strong>{kes(order.total_kes)}</strong></div>
   </div>
+  {download}
   <p class="muted foot">{escape(t("page_questions", lg))}</p>
 </main>
 </body>

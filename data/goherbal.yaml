@@ -7,7 +7,20 @@ description: Nairobi herbal shop selling herbal teas, tinctures and balms grown 
 website: https://goherbal.health
 location: Nairobi, Kenya
 # TODO: exact pick-up spot "in town" (building / street / landmark). Unconfirmed, so left empty.
-pickup_point: null
+pickup_point: Pioneer House, Kimathi Street, Nairobi CBD
+# Riders start here. Kimathi Street per OpenStreetMap (2026-11-12); replace with Pioneer House's exact pin if needed.
+pickup_location: {lat: -1.2838, lng: 36.8228}
+# Same-day rider fee by estimated road distance from the pick-up point (straight line x 1.3).
+# Chosen by Jessy 2026-11-12. Beyond the last band, rider delivery isn't offered.
+rider_fees:
+  road_factor: 1.3
+  bands:
+    - {up_to_km: 3, price_kes: 150}
+    - {up_to_km: 6, price_kes: 200}
+    - {up_to_km: 10, price_kes: 250}
+    - {up_to_km: 15, price_kes: 300}
+    - {up_to_km: 20, price_kes: 400}
+    - {up_to_km: 25, price_kes: 500}
 timezone: Africa/Nairobi
 hours: The online shop is open 24/7. The team replies on WhatsApp from 8am to 6pm (Nairobi time).
 handoff_phone: "+254 115 393 779"
@@ -17,12 +30,13 @@ delivery:
     price_kes: 50
   - name: Same-day Nairobi rider
     price_kes: 150
-    price_is_from: true   # "from KES 150"; final price depends on the area
+    price_is_from: true   # KES 150-500 by distance (see rider_fees)
+    needs_location: true  # the customer shares a location pin; the fee is worked out from it
   - name: Pickup agent
     price_kes: 200
 
 payment_methods:
-  - M-Pesa (payment prompt on your phone), via the website checkout
+  - M-Pesa (payment prompt on your phone), right here in WhatsApp or via the website checkout
   - Card, via the website checkout
 
 # Fixed replies that don't go through the model.

@@ -98,7 +98,8 @@ class FakeMeta:
             if self.fail_media:
                 return httpx.Response(500, json={"error": {"message": "upload failed (test)"}})
             content = request.read()
-            assert b'name="messaging_product"' in content and b"image/png" in content
+            assert b'name="messaging_product"' in content
+            assert b"image/png" in content or b"application/pdf" in content
             self.uploads.append(content)
             return httpx.Response(200, json={"id": f"media-{len(self.uploads)}"})
         assert request.url.path == f"/v21.0/{PHONE_NUMBER_ID}/messages"
@@ -116,6 +117,10 @@ class FakeMeta:
     def sent_messages(self) -> list[dict]:
         """Texts, interactive (button / list / link) and image messages, in order."""
         return [r for r in self.requests if r.get("type") in ("text", "interactive", "image")]
+
+    @property
+    def documents(self) -> list[dict]:
+        return [r for r in self.requests if r.get("type") == "document"]
 
     @property
     def read_receipts(self) -> list[dict]:

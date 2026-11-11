@@ -19,6 +19,7 @@ OPEN_STATUSES = (DRAFT, AWAITING_PAYMENT, FAILED)
 
 # Conversation.step: where the customer is in the order flow
 IDLE, CHOOSE_DELIVERY, CONFIRM, ASK_PHONE, PAYMENT = "idle", "choose_delivery", "confirm", "ask_phone", "payment"
+ASK_LOCATION, ASK_LANDMARK, ASK_NAME = "ask_location", "ask_landmark", "ask_name"
 # Conversation.mode
 BOT, HUMAN = "bot", "handoff"
 
@@ -39,6 +40,12 @@ class Order(SQLModel, table=True):
     paystack_reference: str | None = Field(default=None, unique=True, index=True)
     charged_at: datetime | None = None  # when the latest M-Pesa prompt was requested
     receipt_token: str | None = Field(default=None, index=True)  # unguessable id for the receipt page
+    customer_name: str | None = None
+    delivery_lat: float | None = None  # the customer's pin (rider delivery)
+    delivery_lng: float | None = None
+    delivery_place: str | None = None  # name/address WhatsApp sent with the pin, if any
+    delivery_km: float | None = None  # estimated road km from the pick-up point
+    delivery_note: str | None = None  # house / building / landmark for the rider
     created_at: datetime = Field(default_factory=_now)
     updated_at: datetime = Field(default_factory=_now)
 
@@ -65,6 +72,7 @@ class Conversation(SQLModel, table=True):
     order_id: int | None = None
     handoff_reason: str | None = None
     language: str = "en"  # "en" or "sw": the language fixed messages go out in
+    customer_name: str | None = None  # remembered from the last order, offered as a one-tap answer
     updated_at: datetime = Field(default_factory=_now)
 
 
@@ -77,6 +85,13 @@ class OrderBook:
     LATER_COLUMNS = [  # (table, column, SQL type) added after the first day-2 release
         ("conversation", "language", "VARCHAR NOT NULL DEFAULT 'en'"),
         ("orders", "receipt_token", "VARCHAR"),
+        ("orders", "customer_name", "VARCHAR"),
+        ("orders", "delivery_lat", "FLOAT"),
+        ("orders", "delivery_lng", "FLOAT"),
+        ("orders", "delivery_place", "VARCHAR"),
+        ("orders", "delivery_km", "FLOAT"),
+        ("orders", "delivery_note", "VARCHAR"),
+        ("conversation", "customer_name", "VARCHAR"),
     ]
 
     def _add_missing_columns(self) -> None:

@@ -71,6 +71,7 @@ def order_until_awaiting(client, fake_anthropic):
     want(fake_anthropic, ("Test Chamomile Night Tea", 2))
     send(client, "I want two chamomile teas")
     send(client, "2")
+    send(client, "Jane Wanjiku")
     send(client, "YES")
     send(client, "yes")
     order = orders(client)[-1]
@@ -86,6 +87,7 @@ def test_total_comes_from_catalogue_not_llm(client, fake_anthropic, fake_meta):
     send(client, "I want 2 chamomile and a moringa")
     assert "1. Pick-up in town: KES 50" in texts_to(fake_meta, CUSTOMER)[-1]
     send(client, "1")
+    send(client, "Jane Wanjiku")
     summary = texts_to(fake_meta, CUSTOMER)[-1]
     assert "*Test Chamomile Night Tea*\n      2 × KES 100 = KES 200" in summary
     assert "🚚 *Pick-up in town*\n      KES 50" in summary
@@ -146,6 +148,7 @@ def test_other_mpesa_number_is_normalised_and_bad_one_rejected(client, fake_anth
     want(fake_anthropic, ("Test Ginger Digest Tea", 1))
     send(client, "ginger")
     send(client, "1")
+    send(client, "Jane Wanjiku")
     send(client, "yes")
     assert "Tap below to use *+254712345678*" in texts_to(fake_meta, CUSTOMER)[-1]
     send(client, "0812 345 678")
@@ -158,7 +161,7 @@ def test_other_mpesa_number_is_normalised_and_bad_one_rejected(client, fake_anth
 def test_non_kenyan_whatsapp_number_must_give_mpesa_number(client, fake_anthropic, fake_meta, fake_paystack):
     foreign = "15550009999"
     want(fake_anthropic, ("Test Ginger Digest Tea", 1))
-    for t in ("ginger", "1", "yes"):
+    for t in ("ginger", "1", "Jane Wanjiku", "yes"):
         send(client, t, sender=foreign)
     assert "Send a Kenyan number" in texts_to(fake_meta, foreign)[-1]
     send(client, "yes", sender=foreign)  # no default to fall back on
@@ -186,7 +189,7 @@ def test_failed_charge_is_retryable_with_new_reference(client, fake_anthropic, f
     fake_paystack.charge_response = {"status": False, "message": "Charge attempted",
                                      "data": {"status": "failed", "gateway_response": "Declined"}}
     want(fake_anthropic, ("Test Ginger Digest Tea", 1))
-    for t in ("ginger", "1", "yes", "yes"):
+    for t in ("ginger", "1", "Jane Wanjiku", "yes", "yes"):
         send(client, t)
     first = orders(client)[-1]
     assert first.status == FAILED
@@ -372,6 +375,7 @@ def test_question_mid_order_keeps_the_order(client, fake_anthropic, fake_meta):
     want(fake_anthropic, ("Test Ginger Digest Tea", 1))
     send(client, "ginger")
     send(client, "1")
+    send(client, "Jane Wanjiku")
     fake_anthropic.intent = {"intent": "question", "items": []}
     fake_anthropic.reply = "Pick-up is KES 50."
     send(client, "how much is pick-up?")
@@ -390,6 +394,7 @@ def test_order_state_survives_restart(settings, fake_anthropic, fake_meta, fake_
     with make_client() as c:
         send(c, "ginger")
         send(c, "1")
+        send(c, "Jane Wanjiku")
     with make_client() as c:  # "restart"
         send(c, "yes")
         send(c, "yes")
@@ -438,6 +443,7 @@ def test_handoff_mid_order_keeps_the_order(client, fake_anthropic, fake_meta):
     want(fake_anthropic, ("Test Ginger Digest Tea", 1))
     send(client, "I want ginger tea")
     send(client, "1")
+    send(client, "Jane Wanjiku")
     send(client, "I want a refund for my last order")
     assert texts_to(fake_meta, CUSTOMER)[-1].endswith("reply YES to pay with M-Pesa, or CANCEL.")
     send(client, "yes")
@@ -539,6 +545,8 @@ def test_whole_order_by_tapping(client, fake_anthropic, fake_meta, fake_paystack
     assert rows[1]["description"] == "KES 150 · far areas may need a top-up"
 
     tap(client, f"dlv:{order_id}:2", "Same-day Nairobi rider", kind="list_reply")
+    assert "full name" in texts_to(fake_meta, CUSTOMER)[-1]
+    send(client, "Jane Wanjiku")
     assert "*Total: KES 350*" in texts_to(fake_meta, CUSTOMER)[-1]
     tap(client, f"pay:{order_id}", "💳 Pay with M-Pesa")
     assert button_ids(last_to(fake_meta))[0] == f"usenum:{order_id}"
@@ -555,6 +563,7 @@ def test_double_tap_on_pay_cannot_skip_the_number_question(client, fake_anthropi
     want(fake_anthropic, ("Test Ginger Digest Tea", 1))
     send(client, "ginger")
     send(client, "1")
+    send(client, "Jane Wanjiku")
     oid = orders(client)[-1].id
     tap(client, f"pay:{oid}", "💳 Pay with M-Pesa")
     sent = len(fake_meta.sent_messages)
@@ -571,6 +580,7 @@ def test_button_from_an_older_order_does_nothing(client, fake_anthropic, fake_me
     send(client, "cancel")
     send(client, "ginger")  # new order
     send(client, "1")
+    send(client, "Jane Wanjiku")
     tap(client, f"pay:{old}", "💳 Pay with M-Pesa")
     assert "older order" in texts_to(fake_meta, CUSTOMER)[-1]
     assert conv(client).step == "confirm" and fake_paystack.charges == []
@@ -580,7 +590,7 @@ def test_cancel_and_retry_buttons(client, fake_anthropic, fake_meta, fake_paysta
     fake_paystack.charge_status_code = 400
     fake_paystack.charge_response = {"status": False, "data": {"status": "failed"}}
     want(fake_anthropic, ("Test Ginger Digest Tea", 1))
-    for t in ("ginger", "1", "yes", "yes"):
+    for t in ("ginger", "1", "Jane Wanjiku", "yes", "yes"):
         send(client, t)
     oid = orders(client)[-1].id
     fake_paystack.charge_status_code = 200
@@ -604,6 +614,7 @@ def test_buttons_refused_falls_back_to_typed_instructions(client, fake_anthropic
     send(client, "ginger")
     assert texts_to(fake_meta, CUSTOMER)[-1].endswith("Reply with the number.")
     send(client, "1")
+    send(client, "Jane Wanjiku")
     assert texts_to(fake_meta, CUSTOMER)[-1].endswith("Or type YES to pay, CANCEL to stop")
 
 
@@ -641,6 +652,7 @@ def test_swahili_customer_gets_only_swahili(client, fake_anthropic, fake_meta, f
     send(client, "Nataka chamomile mbili")
     assert last_to(fake_meta)["interactive"]["action"]["button"] == "Chagua delivery"
     send(client, "1")
+    send(client, "Jane Wanjiku")
     assert [b["reply"]["title"] for b in last_to(fake_meta)["interactive"]["action"]["buttons"]] == \
         ["💳 Lipa na M-Pesa", "❌ Cancel"]
     send(client, "ndio")

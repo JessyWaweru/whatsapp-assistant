@@ -18,11 +18,12 @@ If the model is unsure, it says "let me check with the team". If the API fails, 
 
 **Ordering.** For each message, a small structured-output call to Claude says what the customer wants: `order`, `question`, `human`, `complaint` or `other`. For orders it also returns which catalogue products and how many. It never returns a price. Server code checks each product exists, is in stock and has a quantity from 1 to 20, then computes the total from the YAML prices plus the delivery fee. The flow is:
 
-1. "Nataka moringa mbili": the assistant lists the delivery options. The rider is charged at KES 150 with a note that far areas may need a top-up.
-2. The customer replies `1`, `2` or `3`: the assistant shows the items, the delivery fee and the total, then "Reply YES to pay with M-Pesa".
-3. `YES`: the assistant asks which M-Pesa number to charge. The default is their WhatsApp number. Numbers are normalised to `2547XXXXXXXX` / `2541XXXXXXXX`, and anything else is rejected.
-4. The assistant charges through Paystack (`POST /charge`, KES, `mobile_money.provider = mpesa`, our own unique reference saved on the order first). The order becomes `awaiting_payment` and the customer is told to check their phone.
-5. Paid: the customer gets a confirmation with the order summary and `OWNER_WHATSAPP` gets an alert.
+1. "Nataka moringa mbili": the assistant lists the delivery options.
+2. The customer picks one. **Rider delivery** asks for a **location pin** (a "Send location" button). The fee is worked out from the estimated road distance to the pick-up point (Pioneer House, Kimathi Street): straight-line distance × `road_factor` (1.3), then the `rider_fees` bands in the YAML (GoHerbal: up to 3 km KES 150, 6 km 200, 10 km 250, 15 km 300, 20 km 400, 25 km 500). Beyond the last band, rider delivery isn't offered and the menu comes back without it. A typed address isn't enough, because there's no paid maps API, so the assistant asks for the pin. After the pin, it asks for an optional house/building/landmark (Skip button).
+3. The customer's **full name** (2–5 words; "naitwa…" / "my name is…" is stripped). It's remembered for the next order and offered as a one-tap button. Then the summary: name, items, delivery (with place, km and landmark) and total, plus "Reply YES to pay with M-Pesa".
+4. `YES`: the assistant asks which M-Pesa number to charge. The default is their WhatsApp number. Numbers are normalised to `2547XXXXXXXX` / `2541XXXXXXXX`, and anything else is rejected.
+5. The assistant charges through Paystack (`POST /charge`, KES, `mobile_money.provider = mpesa`, our own unique reference saved on the order first). The order becomes `awaiting_payment` and the customer is told to check their phone.
+6. Paid: the customer gets the card with a **View order** button, plus a **PDF receipt** in the chat (also downloadable from the receipt page). `OWNER_WHATSAPP` gets an alert with the name, items, a Google Maps link to the pin and the landmark.
 
 Each step has **tap buttons**: a "Choose delivery" list, then [💳 Pay with M-Pesa] [❌ Cancel], [✅ Use this number], [✅ I've paid], and [🔁 Retry]. Summaries and receipts use WhatsApp formatting (*bold*, emojis). Typing still works (`1`, `YES`, `PAID`, `RETRY`, `CANCEL`). Each button carries its order number and only works at its own step, so a double tap can't skip the M-Pesa number question and an old button can't act on a newer order. If WhatsApp refuses a button message, the plain-text version with typed instructions is sent instead.
 

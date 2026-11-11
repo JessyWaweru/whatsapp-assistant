@@ -87,7 +87,7 @@ def create_app(
     async def handle(msg: IncomingMessage) -> None:
         await wa.mark_read(msg.id)
         text = msg.text if msg.type in ("text", "interactive") else None
-        await flow.on_message(msg.sender, text, msg.type, msg.reply_id)
+        await flow.on_message(msg.sender, text, msg.type, msg.reply_id, msg.location)
 
     @app.get("/webhook")
     def verify(
@@ -151,7 +151,8 @@ def create_app(
         order, lg = _receipt_order(token)
         if not order:
             return Response(status_code=404)
-        html = receipt_html(assistant.business, order, flow.orders.items(order.id), lg, f"/o/{token}/card.png")
+        html = receipt_html(assistant.business, order, flow.orders.items(order.id), lg, f"/o/{token}/card.png",
+                            pdf_path=f"/o/{token}/receipt.pdf")
         return HTMLResponse(html, headers=receipt_headers)
 
     @app.get("/o/{token}/card.png")
@@ -161,6 +162,15 @@ def create_app(
             return Response(status_code=404)
         png = await asyncio.to_thread(flow.card_png, order, lg)
         return Response(png, media_type="image/png", headers=receipt_headers)
+
+    @app.get("/o/{token}/receipt.pdf")
+    async def receipt_pdf(token: str):
+        order, lg = _receipt_order(token)
+        if not order or order.status != "paid":  # a receipt only exists once it's paid
+            return Response(status_code=404)
+        pdf = await asyncio.to_thread(flow.pdf_receipt, order, lg)
+        return Response(pdf, media_type="application/pdf", headers={
+            **receipt_headers, "Content-Disposition": f'attachment; filename="{flow.pdf_filename(order)}"'})
 
     @app.get("/health")
     def health():

@@ -37,6 +37,7 @@ T: dict[str, dict[str, str]] = {
     "far_note": {EN: " (far areas may need a top-up; the team will confirm)",
                  SW: " (kwa sehemu za mbali bei inaweza ongezeka kidogo, team itaconfirm)"},
     "far_short": {EN: " · far areas may need a top-up", SW: " · mbali bei inaweza ongezeka"},
+    "by_distance": {EN: "by distance", SW: "kulingana na umbali"},
     "list_button": {EN: "Choose delivery", SW: "Chagua delivery"},
     "list_footer": {EN: "Or type the number, e.g. 1", SW: "Ama andika namba, e.g. 1"},
     "list_fallback": {EN: "Reply with the number.", SW: "Jibu na namba."},
@@ -98,6 +99,55 @@ T: dict[str, dict[str, str]] = {
                             "Meanwhile I can still help with products and orders.",
                         SW: "Nimeshapeana hii kwa team, watakutumia message soon. Kwa sasa bado naweza "
                             "kukusaidia na products na orders."},
+    # delivery location (rider)
+    "ask_location": {EN: "📍 *Where should the rider bring it?*\n\nTap *Send location* below and pin the place "
+                         "(home, office…). The fee depends on the distance from our pick-up point in town: "
+                         "KES {low}–{high} within Nairobi.",
+                     SW: "📍 *Rider akuletee wapi?*\n\nBonyeza *Send location* hapa chini u-pin mahali "
+                         "(nyumbani, ofisi…). Bei inategemea umbali kutoka pick-up point yetu town: "
+                         "KES {low}–{high} ndani ya Nairobi."},
+    "location_howto": {EN: "To share it: tap 📎 (or +) → Location → Send your current location, or search the place.",
+                       SW: "Kuituma: bonyeza 📎 (ama +) → Location → Send your current location, ama tafuta mahali."},
+    "need_pin": {EN: "I need your location *pin* to work out the rider fee (a typed address won't work yet). "
+                     "Send the pin, or reply with another delivery number.",
+                 SW: "Nahitaji location *pin* yako nijue bei ya rider (address ya kuandika haitoshi bado). "
+                     "Tuma pin, ama jibu na namba ya delivery ingine."},
+    "location_fee": {EN: "📍 Got it{place}: about *{km} km* from town, so rider delivery is *{fee}*.",
+                     SW: "📍 Sawa{place}: ni kama *{km} km* kutoka town, kwa hivyo rider ni *{fee}*."},
+    "too_far": {EN: "📍 That's about {km} km from town. Our riders only cover Nairobi (up to {max} km) for now, "
+                    "sorry. You can pick it up in town or use a pickup agent instead:",
+                SW: "📍 Hapo ni kama {km} km kutoka town. Ma-rider wetu wanafika Nairobi pekee (hadi {max} km) "
+                    "kwa sasa, pole. Unaweza pick-up town ama utumie pickup agent:"},
+    "bad_pin": {EN: "That location didn't come through. Please send the pin again.",
+                SW: "Hiyo location haijafika vizuri. Tafadhali tuma pin tena."},
+    "pin_not_needed": {EN: "Thanks for the location 📍 I'll ask for it when you order rider delivery.",
+                       SW: "Asante kwa location 📍 Nitaiuliza ukiorder na rider."},
+    "ask_landmark": {EN: "Any house, building or landmark to help the rider find you? Type it, or tap Skip.",
+                     SW: "Kuna jina la nyumba, building ama landmark ya kusaidia rider akupate? Iandike, ama bonyeza Skip."},
+    "btn_skip": {EN: "Skip", SW: "Skip"},
+    # customer name
+    "ask_name": {EN: "👤 *What's your full name for this order?*", SW: "👤 *Order hii ni ya nani? Tuma majina yako kamili.*"},
+    "ask_name_known": {EN: "👤 *Who's this order for?*\n\nTap to use *{name}*, or type a different full name.",
+                       SW: "👤 *Order hii ni ya nani?*\n\nBonyeza utumie *{name}*, ama andika majina mengine kamili."},
+    "bad_name": {EN: "Please send your full name (first and last name), e.g. Jane Wanjiku.",
+                 SW: "Tafadhali tuma majina yako kamili (la kwanza na la mwisho), e.g. Jane Wanjiku."},
+    "rem_location": {EN: "Your order is waiting: send your location pin for the rider, or CANCEL.",
+                     SW: "Order yako bado iko: tuma location pin ya rider, ama CANCEL."},
+    "rem_landmark": {EN: "Your order is waiting: type a landmark for the rider, or tap Skip.",
+                     SW: "Order yako bado iko: andika landmark ya rider, ama bonyeza Skip."},
+    "rem_name": {EN: "Your order is waiting: send your full name, or CANCEL.",
+                 SW: "Order yako bado iko: tuma majina yako kamili, ama CANCEL."},
+    # PDF receipt
+    "doc_caption": {EN: "🧾 Your receipt for order #{id}", SW: "🧾 Risiti yako ya order #{id}"},
+    "pdf_title": {EN: "Receipt", SW: "Risiti"},
+    "pdf_customer": {EN: "Customer", SW: "Mteja"},
+    "pdf_date": {EN: "Date paid", SW: "Tarehe ya malipo"},
+    "pdf_mpesa": {EN: "Paid with M-Pesa", SW: "Imelipwa na M-Pesa"},
+    "pdf_reference": {EN: "Reference", SW: "Reference"},
+    "pdf_deliver_to": {EN: "Deliver to", SW: "Delivery kwa"},
+    "pdf_landmark": {EN: "Landmark", SW: "Landmark"},
+    "pdf_thanks": {EN: "Thank you for shopping with us!", SW: "Asante kwa kununua na sisi!"},
+    "page_download": {EN: "Download receipt (PDF)", SW: "Download risiti (PDF)"},
     # order cards and receipt page
     "card_summary": {EN: "Order summary", SW: "Order yako"},
     "card_paid": {EN: "Payment received", SW: "Malipo yamefika"},

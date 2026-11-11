@@ -27,6 +27,7 @@ class IncomingMessage:
     type: str  # "text", "interactive" (a button/list tap), "image", "audio", ...
     text: str | None = None  # for a tap: the title the customer saw
     reply_id: str | None = None  # for a tap: the id we gave that button/row
+    location: dict | None = None  # for a shared pin: {"lat", "lng", "place"}
 
 
 def parse_messages(payload: dict, phone_number_id: str | None = None) -> list[IncomingMessage]:
@@ -52,7 +53,13 @@ def parse_messages(payload: dict, phone_number_id: str | None = None) -> list[In
                     inter = msg.get("interactive", {})
                     reply = inter.get(inter.get("type", ""), {})  # button_reply / list_reply
                     text, reply_id = reply.get("title"), reply.get("id")
-                found.append(IncomingMessage(msg["id"], msg["from"], msg.get("type", "unknown"), text, reply_id))
+                location = None
+                if msg.get("type") == "location":
+                    loc = msg.get("location", {})
+                    place = ", ".join(p for p in (loc.get("name"), loc.get("address")) if p) or None
+                    location = {"lat": loc.get("latitude"), "lng": loc.get("longitude"), "place": place}
+                found.append(IncomingMessage(msg["id"], msg["from"], msg.get("type", "unknown"), text, reply_id,
+                                             location))
     return found
 
 
@@ -96,6 +103,20 @@ class WhatsAppClient:
             log.error("WhatsApp media upload %s: %s", r.status_code, r.text[:300])
             return None
         return r.json().get("id")
+
+    async def send_location_request(self, to: str, body: str) -> bool:
+        """A message with a 'Send location' button; the customer's pin comes back as a location message."""
+        return await self._post({"messaging_product": "whatsapp", "recipient_type": "individual", "to": to,
+                                 "type": "interactive", "interactive": {
+                                     "type": "location_request_message", "body": {"text": body[:1024]},
+                                     "action": {"name": "send_location"}}})
+
+    async def send_document(self, to: str, media_id: str, filename: str, caption: str | None = None) -> bool:
+        document = {"id": media_id, "filename": filename}
+        if caption:
+            document["caption"] = caption[:1024]
+        return await self._post({"messaging_product": "whatsapp", "recipient_type": "individual", "to": to,
+                                 "type": "document", "document": document})
 
     async def send_image(self, to: str, media_id: str, caption: str | None = None) -> bool:
         image = {"id": media_id}

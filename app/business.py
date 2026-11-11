@@ -46,11 +46,33 @@ class DeliveryOption(BaseModel):
     price_kes: float
     price_is_from: bool = False
     notes: str | None = None
+    needs_location: bool = False  # rider: fee comes from the customer's pin (see RiderFees)
 
     def as_fact(self) -> str:
         price = f"from KES {self.price_kes:,.0f}" if self.price_is_from else f"KES {self.price_kes:,.0f}"
         notes = f" ({self.notes})" if self.notes else ""
         return f"- {self.name}: {price}{notes}"
+
+
+class LatLng(BaseModel):
+    lat: float
+    lng: float
+
+
+class FeeBand(BaseModel):
+    up_to_km: float
+    price_kes: int
+
+
+class RiderFees(BaseModel):
+    """Distance-based rider fee: estimated road km from the pick-up point -> price."""
+    road_factor: float = 1.3  # straight-line km x this ~ road km
+    bands: list[FeeBand]
+
+    def fee_for(self, origin: LatLng, lat: float, lng: float) -> tuple[float, int | None]:
+        from app.geo import fee_for, straight_km
+        road = straight_km(origin.lat, origin.lng, lat, lng) * self.road_factor
+        return road, fee_for(road, [(b.up_to_km, b.price_kes) for b in self.bands])
 
 
 class FixedMessages(BaseModel):
@@ -78,6 +100,8 @@ class Business(BaseModel):
     hours: str | None = None
     handoff_phone: str | None = None
     brand_color: str | None = None  # hex like "#1f7a4d", used on order cards and receipt pages
+    pickup_location: LatLng | None = None  # where riders start from; needed for distance-based fees
+    rider_fees: RiderFees | None = None
     delivery: list[DeliveryOption] = Field(default_factory=list)
     payment_methods: list[str] = Field(default_factory=list)
     messages: FixedMessages = Field(default_factory=FixedMessages)
@@ -100,6 +124,7 @@ class Business(BaseModel):
             f"Phone to talk to a person: {self.handoff_phone or UNKNOWN}",
             "Delivery options:",
             *([d.as_fact() for d in self.delivery] or [f"- {UNKNOWN}"]),
+            *self._rider_fee_facts(),
             "Payment methods:",
             *([f"- {m}" for m in self.payment_methods] or [f"- {UNKNOWN}"]),
         ]
@@ -110,6 +135,17 @@ class Business(BaseModel):
             )
         return "\n".join(lines)
 
+
+    def _rider_fee_facts(self) -> list[str]:
+        if not self.rider_fees:
+            return []
+        bands, low = [], 0.0
+        for b in sorted(self.rider_fees.bands, key=lambda b: b.up_to_km):
+            bands.append(f"{low:g}-{b.up_to_km:g} km: KES {b.price_kes}")
+            low = b.up_to_km
+        return [f"- Rider fee by road distance from the pick-up point: {', '.join(bands)}. "
+                f"Beyond {low:g} km there is no rider delivery. The exact fee is worked out when the "
+                "customer shares their location pin while ordering."]
 
     def product_named(self, name: str) -> Product | None:
         """Exact (case-insensitive) catalogue lookup. Prices always come from here."""

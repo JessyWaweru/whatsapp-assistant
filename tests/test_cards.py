@@ -34,6 +34,7 @@ def test_summary_has_card_and_pay_buttons(client, fake_anthropic, fake_meta):
     want(fake_anthropic, ("Test Chamomile Night Tea", 2))
     send(client, "I want two chamomile teas")
     send(client, "2")
+    send(client, "Jane Wanjiku")
     msg = interactive(last_to(fake_meta))
     assert msg["type"] == "button"
     assert msg["header"] == {"type": "image", "image": {"id": "media-1"}}
@@ -96,6 +97,7 @@ def test_failed_upload_falls_back_to_text_receipt(client, fake_anthropic, fake_m
     want(fake_anthropic, ("Test Ginger Digest Tea", 1))
     send(client, "I want ginger tea")
     send(client, "1")
+    send(client, "Jane Wanjiku")
     msg = interactive(last_to(fake_meta))
     assert "header" not in msg and "*Total: KES 250*" in msg["body"]["text"]
 
@@ -107,6 +109,7 @@ def test_swahili_card_and_link(client, fake_anthropic, fake_meta):
     card = flow.card_for(orders(client)[-1], "sw")
     assert (card.title, card.badge) == ("Order yako", "Inangoja malipo")
     send(client, "1")
+    send(client, "Jane Wanjiku")
     assert "Uko ready? Lipa na M-Pesa" in body(last_to(fake_meta))
 
 
