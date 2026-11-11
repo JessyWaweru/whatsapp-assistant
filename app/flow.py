@@ -14,6 +14,7 @@ from collections import defaultdict
 from datetime import datetime
 
 from app.assistant import Assistant
+from app.cards import CardData, CardLine, hex_to_rgb, render_card, when
 from app.config import Settings
 from app.intent import Intent, IntentExtractor
 from app.orders import (
@@ -316,9 +317,62 @@ class Flow:
     async def confirm(self, phone: str, order: Order) -> None:
         self.orders.save_conversation(phone, step=CONFIRM, order_id=order.id)
         lg = self.lang(phone)
-        await self.say(phone, f"{self.receipt(order)}\n\n{t('confirm', lg)}",
-                       buttons=[(f"pay:{order.id}", t("btn_pay", lg)), (f"cancel:{order.id}", t("btn_cancel", lg))],
-                       footer=t("confirm_footer", lg))
+        buttons = [(f"pay:{order.id}", t("btn_pay", lg)), (f"cancel:{order.id}", t("btn_cancel", lg))]
+        full = f"{self.receipt(order)}\n\n{t('confirm', lg)}"
+        card = await self.upload_card(order, lg)
+        if card:  # the card shows the items, so the text under it stays short
+            short = t("confirm_short", lg, id=order.id, total=kes(order.total_kes))
+            if await self.wa.send_buttons(phone, short, buttons, footer=t("confirm_footer", lg), header_image_id=card):
+                self.store.add_message(phone, "assistant", full)
+                return
+        await self.say(phone, full, buttons=buttons, footer=t("confirm_footer", lg))
+
+    # ------------------------------------------------------------------ order cards
+
+    def card_for(self, order: Order, lg: str) -> CardData:
+        items = self.orders.items(order.id)
+        lines = [CardLine(f"{i.qty} × {i.name}", kes(i.qty * i.unit_price_kes)) for i in items]
+        if len(lines) > 3:  # keep the card readable: 2 items, then the rest added up
+            rest = items[2:]
+            lines = lines[:2] + [CardLine(t("more_items", lg, n=len(rest)),
+                                          kes(sum(i.qty * i.unit_price_kes for i in rest)))]
+        if order.delivery_name:
+            lines.append(CardLine(f"{t('delivery', lg)} · {order.delivery_name}", kes(order.delivery_kes)))
+        badge, style = {
+            PAID: ("badge_paid", "paid"),
+            CANCELLED: ("badge_cancelled", "failed"),
+            FAILED: ("badge_failed", "failed"),
+        }.get(order.status, ("badge_awaiting", "awaiting"))
+        paid = order.status == PAID
+        return CardData(
+            shop=self.business.name,
+            title=t("card_paid" if paid else "card_summary", lg),
+            badge=t(badge, lg),
+            status=style,
+            subtitle=f"Order #{order.id} · {when(order.updated_at if paid else order.created_at)}",
+            lines=lines,
+            total_label=t("total", lg),
+            total=kes(order.total_kes),
+            brand=hex_to_rgb(self.business.brand_color),
+        )
+
+    def card_png(self, order: Order, lg: str) -> bytes:
+        return render_card(self.card_for(order, lg))
+
+    async def upload_card(self, order: Order, lg: str) -> str | None:
+        """Draw the order card and upload it to WhatsApp. None means: send the text version."""
+        if not self.settings.order_cards:
+            return None
+        try:
+            png = await asyncio.to_thread(self.card_png, order, lg)
+        except Exception:
+            log.exception("could not draw the card for order %s", order.id)
+            return None
+        return await self.wa.upload_media(png)
+
+    def receipt_url(self, order: Order) -> str | None:
+        base = self.settings.base_url
+        return f"{base}/o/{order.receipt_token}" if base and order.receipt_token else None
 
     async def ask_phone(self, phone: str, order: Order) -> None:
         self.orders.save_conversation(phone, step=ASK_PHONE, order_id=order.id)
@@ -417,8 +471,22 @@ class Flow:
             self.orders.save_conversation(order.wa_phone, step=IDLE)
         summary = self.order_lines(order)
         lg = conv.language
-        await self.say(order.wa_phone, f"{t('paid', lg)}\n\n{self.receipt(order)}\n"
-                                       f"M-Pesa: +{order.mpesa_phone}\n\n{t('paid_after', lg)}")
+        order = self.orders.ensure_receipt_token(order)
+        full = f"{t('paid', lg)}\n\n{self.receipt(order)}\nM-Pesa: +{order.mpesa_phone}\n\n{t('paid_after', lg)}"
+        short = t("paid_short", lg, id=order.id, total=kes(order.total_kes))
+        card, url = await self.upload_card(order, lg), self.receipt_url(order)
+        if card and url:
+            sent = await self.wa.send_link_button(order.wa_phone, short, t("view_order", lg), url, header_image_id=card)
+        elif card:
+            sent = await self.wa.send_image(order.wa_phone, card, caption=short)
+        elif url:
+            sent = await self.wa.send_link_button(order.wa_phone, full, t("view_order", lg), url)
+        else:
+            sent = False
+        if sent:
+            self.store.add_message(order.wa_phone, "assistant", full)
+        else:
+            await self.say(order.wa_phone, full)
         await self.alert_owner(f"💰 New paid order #{order.id} from +{order.wa_phone} "
                                f"(M-Pesa +{order.mpesa_phone})\n{summary}\nPaystack ref: {order.paystack_reference}")
 

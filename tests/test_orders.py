@@ -36,6 +36,8 @@ def paystack_event(client, reference: str, amount: int, currency: str = "KES", s
 
 
 def body(m: dict) -> str:
+    if m["type"] == "image":
+        return m["image"].get("caption", "")
     return m["text"]["body"] if m["type"] == "text" else m["interactive"]["body"]["text"]
 
 

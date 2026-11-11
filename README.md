@@ -26,6 +26,8 @@ If the model is unsure, it says "let me check with the team". If the API fails, 
 
 Each step has **tap buttons**: a "Choose delivery" list, then [💳 Pay with M-Pesa] [❌ Cancel], [✅ Use this number], [✅ I've paid], and [🔁 Retry]. Summaries and receipts use WhatsApp formatting (*bold*, emojis). Typing still works (`1`, `YES`, `PAID`, `RETRY`, `CANCEL`). Each button carries its order number and only works at its own step, so a double tap can't skip the M-Pesa number question and an old button can't act on a newer order. If WhatsApp refuses a button message, the plain-text version with typed instructions is sent instead.
 
+**Order cards.** The order summary and the "payment received" message come with a **receipt card** on top: a picture drawn for each order with the shop name, a status badge (Awaiting payment / Paid), the items, delivery and total, in the customer's language (`app/cards.py`, Inter font in `assets/fonts`). It is uploaded to WhatsApp and sent as the message's image header. The paid message also has a **View order** button that opens a small receipt page, `/o/<random token>` (`app/receipt_page.py`). The link is unguessable, isn't indexed, and masks the M-Pesa number. The page link uses `PUBLIC_BASE_URL`, or Render's own `RENDER_EXTERNAL_URL` automatically. Without either, the paid card goes as a picture with a caption. If drawing or uploading the card fails, the plain text receipt is sent instead. Optional `brand_color` in the business YAML (e.g. `"#1f7a4d"`) colours the cards and the page. On Render's free plan the database resets on restart, so older receipt links stop working after that.
+
 `CANCEL` works at any step. A failed or timed-out charge offers `RETRY` (a new reference each time). The step each phone is on is stored in SQLite, so a restart doesn't lose a half-finished order.
 
 **Getting paid.** `POST /paystack/webhook` checks `x-paystack-signature` (HMAC-SHA512 of the raw body, constant-time compare) and returns `401` on a mismatch. On `charge.success` the order is marked paid only if it is `awaiting_payment`, the amount equals `total_kes * 100`, and the currency is `KES`. A paid order is never processed twice, so repeated webhooks are harmless. Any other case (wrong amount or currency, money for a cancelled or failed order, an unknown reference) is never marked paid: the chat goes to a human and the owner is alerted. If no webhook arrives within `PAYMENT_VERIFY_AFTER_MINUTES` (default 3; Paystack gives M-Pesa 180 s), or the customer says "PAID" / "nimelipa", the assistant calls `GET /transaction/verify/{reference}` and applies the same rules. A charge that is still pending after the wait becomes retryable.
@@ -190,6 +192,8 @@ app/whatsapp.py    signature check, webhook parsing, sending replies
 app/main.py        FastAPI: WhatsApp webhook, Paystack webhook, admin resume, payment sweeper
 app/chat.py        local terminal chat (questions only; ordering runs over WhatsApp)
 app/flow.py        conversation: order steps, CANCEL/RETRY, payment rules, handoff cases
+app/cards.py       order card pictures (receipt image on WhatsApp messages)
+app/receipt_page.py  the "View order" receipt page
 app/texts.py       customer-facing wording in English and Swahili (one language per customer)
 app/intent.py      Claude structured output: intent + product + quantity (never prices)
 app/orders.py      Order, OrderItem and per-phone Conversation tables

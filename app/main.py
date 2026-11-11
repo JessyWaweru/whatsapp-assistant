@@ -8,7 +8,7 @@ import re
 from contextlib import asynccontextmanager, suppress
 
 from fastapi import BackgroundTasks, FastAPI, Query, Request, Response
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 
 from app.assistant import Assistant
 from app.business import load_business
@@ -18,6 +18,7 @@ from app.intent import AnthropicIntentExtractor, IntentExtractor
 from app.llm import AnthropicResponder, Responder
 from app.orders import OrderBook
 from app.paystack import PaystackClient, verify_paystack_signature
+from app.receipt_page import receipt_html
 from app.retrieval import BM25Retriever
 from app.store import Store
 from app.whatsapp import IncomingMessage, WhatsAppClient, parse_messages, verify_signature
@@ -137,6 +138,29 @@ def create_app(
         phone = re.sub(r"\D", "", phone)
         was_handoff = flow.resume(phone)
         return JSONResponse({"ok": True, "phone": phone, "was_in_handoff": was_handoff})
+
+    receipt_headers = {"X-Robots-Tag": "noindex, nofollow", "Cache-Control": "no-store",
+                       "Referrer-Policy": "no-referrer"}
+
+    def _receipt_order(token: str):
+        order = flow.orders.by_receipt_token(token) if re.fullmatch(r"[A-Za-z0-9_-]{16,64}", token) else None
+        return order, (flow.orders.conversation(order.wa_phone).language if order else "en")
+
+    @app.get("/o/{token}")
+    def receipt_page(token: str):
+        order, lg = _receipt_order(token)
+        if not order:
+            return Response(status_code=404)
+        html = receipt_html(assistant.business, order, flow.orders.items(order.id), lg, f"/o/{token}/card.png")
+        return HTMLResponse(html, headers=receipt_headers)
+
+    @app.get("/o/{token}/card.png")
+    async def receipt_card(token: str):
+        order, lg = _receipt_order(token)
+        if not order:
+            return Response(status_code=404)
+        png = await asyncio.to_thread(flow.card_png, order, lg)
+        return Response(png, media_type="image/png", headers=receipt_headers)
 
     @app.get("/health")
     def health():

@@ -39,6 +39,9 @@ def settings(tmp_path) -> Settings:
         owner_whatsapp=OWNER,
         admin_token=ADMIN_TOKEN,
         payment_sweep_seconds=0,  # tests call flow.sweep() themselves
+        order_cards=False,  # text receipts by default; tests/test_cards.py turns cards on
+        public_base_url="",
+        render_external_url="",
     )
 
 
@@ -85,10 +88,19 @@ class FakeMeta:
 
     def __init__(self):
         self.requests: list[dict] = []
+        self.uploads: list[bytes] = []  # media uploads (order card PNGs)
         self.fail_interactive = False  # simulate WhatsApp refusing buttons/lists
+        self.fail_media = False  # simulate a failed media upload
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         assert request.url.host == "graph.facebook.com"
+        if request.url.path == f"/v21.0/{PHONE_NUMBER_ID}/media":
+            if self.fail_media:
+                return httpx.Response(500, json={"error": {"message": "upload failed (test)"}})
+            content = request.read()
+            assert b'name="messaging_product"' in content and b"image/png" in content
+            self.uploads.append(content)
+            return httpx.Response(200, json={"id": f"media-{len(self.uploads)}"})
         assert request.url.path == f"/v21.0/{PHONE_NUMBER_ID}/messages"
         body = json.loads(request.content)
         if self.fail_interactive and body.get("type") == "interactive":
@@ -102,8 +114,8 @@ class FakeMeta:
 
     @property
     def sent_messages(self) -> list[dict]:
-        """Texts and interactive (button / list) messages, in order."""
-        return [r for r in self.requests if r.get("type") in ("text", "interactive")]
+        """Texts, interactive (button / list / link) and image messages, in order."""
+        return [r for r in self.requests if r.get("type") in ("text", "interactive", "image")]
 
     @property
     def read_receipts(self) -> list[dict]:

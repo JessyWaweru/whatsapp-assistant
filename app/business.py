@@ -77,6 +77,7 @@ class Business(BaseModel):
     timezone: str = "Africa/Nairobi"
     hours: str | None = None
     handoff_phone: str | None = None
+    brand_color: str | None = None  # hex like "#1f7a4d", used on order cards and receipt pages
     delivery: list[DeliveryOption] = Field(default_factory=list)
     payment_methods: list[str] = Field(default_factory=list)
     messages: FixedMessages = Field(default_factory=FixedMessages)

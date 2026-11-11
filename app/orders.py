@@ -38,6 +38,7 @@ class Order(SQLModel, table=True):
     mpesa_phone: str | None = None
     paystack_reference: str | None = Field(default=None, unique=True, index=True)
     charged_at: datetime | None = None  # when the latest M-Pesa prompt was requested
+    receipt_token: str | None = Field(default=None, index=True)  # unguessable id for the receipt page
     created_at: datetime = Field(default_factory=_now)
     updated_at: datetime = Field(default_factory=_now)
 
@@ -73,12 +74,17 @@ class OrderBook:
         SQLModel.metadata.create_all(engine)
         self._add_missing_columns()
 
+    LATER_COLUMNS = [  # (table, column, SQL type) added after the first day-2 release
+        ("conversation", "language", "VARCHAR NOT NULL DEFAULT 'en'"),
+        ("orders", "receipt_token", "VARCHAR"),
+    ]
+
     def _add_missing_columns(self) -> None:
         """create_all doesn't add columns to existing tables; add the ones introduced later."""
         with self.engine.begin() as conn:
-            cols = {c["name"] for c in inspect(conn).get_columns("conversation")}
-            if "language" not in cols:
-                conn.execute(text("ALTER TABLE conversation ADD COLUMN language VARCHAR NOT NULL DEFAULT 'en'"))
+            for table, column, sql_type in self.LATER_COLUMNS:
+                if column not in {c["name"] for c in inspect(conn).get_columns(table)}:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}"))
 
     # --- conversations ---
 
@@ -110,7 +116,7 @@ class OrderBook:
         items_total = sum(price * qty for _, _, price, qty in lines)
         with Session(self.engine) as s:
             order = Order(wa_phone=phone, delivery_name=delivery_name, delivery_kes=delivery_kes,
-                          total_kes=items_total + delivery_kes)
+                          total_kes=items_total + delivery_kes, receipt_token=secrets.token_urlsafe(16))
             s.add(order)
             s.flush()
             for sku, name, price, qty in lines:
@@ -124,6 +130,15 @@ class OrderBook:
             return None
         with Session(self.engine) as s:
             return s.get(Order, order_id)
+
+    def by_receipt_token(self, token: str) -> Order | None:
+        if not token:
+            return None
+        with Session(self.engine) as s:
+            return s.exec(select(Order).where(Order.receipt_token == token)).first()
+
+    def ensure_receipt_token(self, order: Order) -> Order:
+        return order if order.receipt_token else self.update(order.id, receipt_token=secrets.token_urlsafe(16))
 
     def by_reference(self, reference: str) -> Order | None:
         with Session(self.engine) as s:

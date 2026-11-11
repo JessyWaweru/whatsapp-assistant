@@ -59,6 +59,7 @@ def parse_messages(payload: dict, phone_number_id: str | None = None) -> list[In
 class WhatsAppClient:
     def __init__(self, token: str, phone_number_id: str, transport: httpx.AsyncBaseTransport | None = None):
         self.url = f"{GRAPH_API_BASE}/{phone_number_id}/messages"
+        self.media_url = f"{GRAPH_API_BASE}/{phone_number_id}/media"
         self.http = httpx.AsyncClient(
             headers={"Authorization": f"Bearer {token}"}, timeout=15.0, transport=transport
         )
@@ -83,8 +84,44 @@ class WhatsAppClient:
             "text": {"preview_url": False, "body": body},
         })
 
-    async def send_buttons(self, to: str, body: str, buttons: list[tuple[str, str]], footer: str | None = None) -> bool:
-        """Up to 3 tap buttons under a message. buttons: (id, title); titles max 20 chars."""
+    async def upload_media(self, data: bytes, mime: str = "image/png", filename: str = "card.png") -> str | None:
+        """Upload a file to WhatsApp; returns its media id (usable in messages for 30 days)."""
+        try:
+            r = await self.http.post(self.media_url, data={"messaging_product": "whatsapp", "type": mime},
+                                     files={"file": (filename, data, mime)})
+        except httpx.HTTPError as e:
+            log.error("WhatsApp media upload failed: %s", e)
+            return None
+        if r.status_code >= 400:
+            log.error("WhatsApp media upload %s: %s", r.status_code, r.text[:300])
+            return None
+        return r.json().get("id")
+
+    async def send_image(self, to: str, media_id: str, caption: str | None = None) -> bool:
+        image = {"id": media_id}
+        if caption:
+            image["caption"] = caption[:1024]
+        return await self._post({"messaging_product": "whatsapp", "recipient_type": "individual", "to": to,
+                                 "type": "image", "image": image})
+
+    async def send_link_button(self, to: str, body: str, label: str, url: str,
+                               header_image_id: str | None = None, footer: str | None = None) -> bool:
+        """One button that opens a web page (WhatsApp 'cta_url'), optionally under an image."""
+        interactive = {
+            "type": "cta_url",
+            "body": {"text": body[:1024]},
+            "action": {"name": "cta_url", "parameters": {"display_text": label[:20], "url": url}},
+        }
+        if header_image_id:
+            interactive["header"] = {"type": "image", "image": {"id": header_image_id}}
+        if footer:
+            interactive["footer"] = {"text": footer[:60]}
+        return await self._post({"messaging_product": "whatsapp", "recipient_type": "individual", "to": to,
+                                 "type": "interactive", "interactive": interactive})
+
+    async def send_buttons(self, to: str, body: str, buttons: list[tuple[str, str]], footer: str | None = None,
+                           header_image_id: str | None = None) -> bool:
+        """Up to 3 tap buttons under a message, optionally with an image on top. Titles max 20 chars."""
         if len(body) > 1024:  # WhatsApp's limit for an interactive body: send the text, then the buttons
             if not await self.send_text(to, body):
                 return False
@@ -94,6 +131,8 @@ class WhatsAppClient:
             "body": {"text": body},
             "action": {"buttons": [{"type": "reply", "reply": {"id": i, "title": t[:20]}} for i, t in buttons[:3]]},
         }
+        if header_image_id:
+            interactive["header"] = {"type": "image", "image": {"id": header_image_id}}
         if footer:
             interactive["footer"] = {"text": footer[:60]}
         return await self._post({"messaging_product": "whatsapp", "recipient_type": "individual", "to": to,

@@ -98,6 +98,24 @@ T: dict[str, dict[str, str]] = {
                             "Meanwhile I can still help with products and orders.",
                         SW: "Nimeshapeana hii kwa team, watakutumia message soon. Kwa sasa bado naweza "
                             "kukusaidia na products na orders."},
+    # order cards and receipt page
+    "card_summary": {EN: "Order summary", SW: "Order yako"},
+    "card_paid": {EN: "Payment received", SW: "Malipo yamefika"},
+    "badge_awaiting": {EN: "Awaiting payment", SW: "Inangoja malipo"},
+    "badge_paid": {EN: "Paid", SW: "Imelipwa"},
+    "badge_cancelled": {EN: "Cancelled", SW: "Imecancel"},
+    "badge_failed": {EN: "Not paid", SW: "Haijalipwa"},
+    "more_items": {EN: "+{n} more items", SW: "+{n} products zingine"},
+    "delivery": {EN: "Delivery", SW: "Delivery"},
+    "total": {EN: "Total", SW: "Total"},
+    "view_order": {EN: "View order", SW: "Ona order"},
+    "confirm_short": {EN: "*Order #{id}* · Total *{total}*\n\nReady? Pay with M-Pesa below.",
+                      SW: "*Order #{id}* · Total *{total}*\n\nUko ready? Lipa na M-Pesa hapa chini."},
+    "paid_short": {EN: "✅ Asante! We've received *{total}* for order #{id}.\n\nThe team will contact you to "
+                       "arrange delivery. 🙏",
+                   SW: "✅ Asante! Tumepokea *{total}* ya order #{id}.\n\nTeam itakucheki mpange delivery. 🙏"},
+    "page_mpesa": {EN: "Paid with M-Pesa", SW: "Imelipwa na M-Pesa"},
+    "page_questions": {EN: "Questions? Reply in the WhatsApp chat.", SW: "Uko na swali? Jibu kwa WhatsApp chat."},
     "paid": {EN: "✅ *Payment received, thank you!*", SW: "✅ *Malipo yamefika, asante!*"},
     "paid_after": {EN: "The team will contact you to arrange delivery. 🙏", SW: "Team itakucheki mpange delivery. 🙏"},
 }

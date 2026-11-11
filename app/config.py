@@ -45,6 +45,16 @@ class Settings(BaseSettings):
     payment_sweep_seconds: float = 30.0  # how often to look for such payments (0 = off)
     max_qty_per_item: int = 20  # safety cap so a typo can't create a huge M-Pesa charge
 
+    # Public address of this server, for the "View order" receipt link. Render sets
+    # RENDER_EXTERNAL_URL itself; PUBLIC_BASE_URL overrides it (e.g. a tunnel URL).
+    public_base_url: str = ""
+    render_external_url: str = ""
+    order_cards: bool = True  # receipt card pictures on order messages
+
+    @property
+    def base_url(self) -> str:
+        return (self.public_base_url or self.render_external_url).rstrip("/")
+
     @field_validator(
         "whatsapp_token", "whatsapp_phone_number_id", "whatsapp_verify_token",
         "whatsapp_app_secret", "anthropic_api_key", "paystack_secret_key", "admin_token",
