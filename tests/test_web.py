@@ -197,6 +197,7 @@ def test_widget_is_served_small_and_never_uses_innerhtml(web):
     assert len(r.content) < 15 * 1024
     assert "innerHTML" not in r.text and "insertAdjacentHTML" not in r.text and "document.write" not in r.text
     assert "attachShadow" in r.text and "data-shop" in r.text
+    assert "Chats aren't saved" in r.text  # demo notice in the widget
 
 
 def test_demo_page(web):
@@ -210,6 +211,7 @@ def test_demo_page(web):
     assert f"What is {CHAMOMILE} good for?" in html
     assert 'data-shop="demo-herbs" data-open="true"' in html
     assert '<a href="https://www.jbnmedia.org" rel="noopener">JBN Media</a>' in html
+    assert "chats aren't saved" in html
 
 
 def test_demo_has_no_public_list_and_only_demo_shops_get_pages(web):

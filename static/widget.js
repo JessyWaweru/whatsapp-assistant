@@ -136,10 +136,11 @@
     msgs.insertBefore(b, typ);
     msgs.scrollTop = msgs.scrollHeight;
   }
+  var keep = true;  // false for demo shops: nothing is saved, each visit starts fresh
   function remember(m) {
     history.push(m);
     history = history.slice(-40);
-    store(logKey, history);
+    if (keep) store(logKey, history);
     show(m);
   }
 
@@ -194,7 +195,7 @@
   }
   var greetSlot = !history.length;  // greeting goes first, even if it arrives after a queued question
   function mount() {
-    for (var i = 0; i < history.length; i++) show(history[i]);
+    for (var i = 0; keep && i < history.length; i++) show(history[i]);
     document.body.appendChild(host);
   }
   if (eager) { paint(preName, preColor); mount(); if (startOpen) open(); }
@@ -209,6 +210,10 @@
       if (!r.ok) throw "retry";
       return r.json();
     }).then(function (cfg) {
+      if (cfg.demo) {
+        keep = false; sid = newId(); history = []; store(logKey, []);
+        msgs.insertBefore(el("div", "st on", "This is a demo. Chats aren't saved: they're deleted when you leave or reload the page."), msgs.firstChild);
+      }
       paint(cfg.name || preName, cfg.color || preColor);
       if (!eager) mount();
       if (greetSlot && cfg.greeting) {

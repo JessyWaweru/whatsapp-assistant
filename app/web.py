@@ -207,7 +207,8 @@ def demo_page(shop: Shop) -> str:
 <main>
   <h1><span>{name}</span>: your AI shop assistant (demo)</h1>
   <p>Ask about products, prices and delivery, the way a customer would. It answers only from
-  {name}'s own catalogue. This is a demo: no payments are taken.</p>
+  {name}'s own catalogue. This is a demo: no payments are taken, and chats aren't saved
+  (they're deleted when you leave or reload the page).</p>
   <div class="qs">
 {buttons}
   </div>
