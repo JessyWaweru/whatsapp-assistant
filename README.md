@@ -98,7 +98,7 @@ One script tag, just before `</body>`:
 <script src="https://assistant.jbnmedia.org/static/widget.js" data-shop="SHOP_ID" defer></script>
 ```
 
-The host is the service's `PUBLIC_BASE_URL`. Optional attributes: `data-open="true"` opens the chat on load, and `data-bottom="96"` lifts the bubble that many pixels from the bottom (e.g. above the site's own WhatsApp button). The page can also call `window.JBNChat.open()`, `.close()` and `.ask("question")`.
+The host is the service's `PUBLIC_BASE_URL`. Optional attributes: `data-open="true"` opens the chat on load, and `data-bottom="96"` lifts the bubble that many pixels from the bottom (e.g. above the site's own WhatsApp button). `data-name="Shop name"` and `data-color="#7a1d3f"` make the bubble appear straight away, before the server answers. On Render's free plan the server may be asleep, so a visitor can type at once: they see "Waking up the assistant…", and the message is sent as soon as the server is up (usually within a minute). The page can also call `window.JBNChat.open()`, `.close()` and `.ask("question")`.
 
 `static/widget.js` is one vanilla JS file (about 11 KB, no build step). It runs inside a Shadow DOM, so the site's CSS and the widget's CSS don't touch each other. It shows every message as plain text (`textContent`) and goes full screen on phones (under 480px). A random session id and the last 40 messages are kept in the visitor's `localStorage`. The bubble's name and colour come from `GET /web/config/<shop>`.
 

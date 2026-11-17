@@ -1,7 +1,8 @@
 /* JBN Media chat widget. Embed:
  *   <script src="https://ASSISTANT-HOST/static/widget.js" data-shop="SHOP_ID" defer></script>
  * Optional: data-open="true" opens the panel on load; data-bottom="96" lifts the bubble (px from the
- * bottom, e.g. above the site's own WhatsApp button). Page API: window.JBNChat.open() / close() / ask(text).
+ * bottom, e.g. above the site's own WhatsApp button); data-name="Shop" data-color="#7a1d3f" show the bubble
+ * at once, before the server answers (it may be waking up). Page API: window.JBNChat.open() / close() / ask(text).
  * Vanilla JS in a Shadow DOM (no styles leak in or out). Every message is shown with textContent. */
 (function () {
   "use strict";
@@ -12,6 +13,8 @@
   var base = new URL(script.src, location.href).origin;
   var startOpen = script.getAttribute("data-open") === "true";
   var lift = Math.min(400, Math.max(0, parseInt(script.getAttribute("data-bottom"), 10) || 20));
+  var HEX = /^#[0-9a-fA-F]{6}$/, preName = script.getAttribute("data-name"), preColor = script.getAttribute("data-color");
+  var eager = !!(preName || preColor);
 
   function store(key, value) {
     try {
@@ -62,6 +65,7 @@
     "textarea:focus{border-color:var(--c)}",
     ".s{border:0;border-radius:12px;background:var(--c);color:#fff;padding:0 16px;font-size:15px;cursor:pointer}",
     ".s:disabled{opacity:.5;cursor:default}",
+    ".st{display:none;font-size:12px;color:#777;text-align:center;padding:2px 8px}.st.on{display:block}",
     ".ft{font-size:11px;color:#888;text-align:center;padding:0 0 8px;background:#fff}",
     ".ft a{color:inherit}",
     "@media (max-width:480px){.pan{right:0;bottom:0;width:100%;height:100%;max-height:none;border-radius:0}",
@@ -139,17 +143,20 @@
     show(m);
   }
 
-  var busy = false, ready = false, queued = null;
+  var busy = false, ready = false, pending = null;
   function setBusy(on) { busy = on; send.disabled = on; typ.className = on ? "typ on" : "typ"; msgs.scrollTop = msgs.scrollHeight; }
 
   function ask(text) {
     text = String(text || "").trim().slice(0, 1000);
     if (!text) return;
     open();
-    if (!ready) { queued = text; return; }
     if (busy) return;
     remember({ r: "u", t: text });
     setBusy(true);
+    if (ready) post(text); else pending = text;  // sent as soon as the server answers
+  }
+
+  function post(text) {
     fetch(base + "/web/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -164,7 +171,7 @@
     }).then(function () { setBusy(false); input.focus(); });
   }
 
-  function open() { pan.className = "pan on"; bub.setAttribute("aria-expanded", "true"); if (window.innerWidth > 480) input.focus(); }
+  function open() { pan.className = "pan on"; if (!ready) st.className = "st on"; bub.setAttribute("aria-expanded", "true"); if (window.innerWidth > 480) input.focus(); }
   function close() { pan.className = "pan"; bub.setAttribute("aria-expanded", "false"); bub.focus(); }
 
   bub.addEventListener("click", function () { pan.className.indexOf("on") > -1 ? close() : open(); });
@@ -174,22 +181,48 @@
   input.addEventListener("keydown", function (e) {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event("submit", { cancelable: true })); }
   });
+  var st = el("div", "st", "Waking up the assistant. The first reply can take up to a minute.");
+  msgs.appendChild(st);
   msgs.appendChild(typ);
 
   window.JBNChat = { open: open, close: close, ask: ask };
 
-  fetch(base + "/web/config/" + encodeURIComponent(shop)).then(function (r) {
-    if (!r.ok) throw new Error("unknown shop");
-    return r.json();
-  }).then(function (cfg) {
-    host.style.setProperty("--c", /^#[0-9a-fA-F]{6}$/.test(cfg.color) ? cfg.color : "#1f7a4d");
-    nameEl.textContent = cfg.name || "Shop assistant";
+  function paint(name, color) {
+    host.style.setProperty("--c", HEX.test(color || "") ? color : "#1f7a4d");
+    nameEl.textContent = name || "Shop assistant";
     pan.setAttribute("aria-label", "Chat with " + nameEl.textContent);
-    if (!history.length && cfg.greeting) show({ r: "a", t: cfg.greeting });
+  }
+  var greetSlot = !history.length;  // greeting goes first, even if it arrives after a queued question
+  function mount() {
     for (var i = 0; i < history.length; i++) show(history[i]);
     document.body.appendChild(host);
-    ready = true;
-    if (startOpen || queued) open();
-    if (queued) { var q = queued; queued = null; ask(q); }
-  }).catch(function () { /* unknown shop or offline: show nothing */ });
+  }
+  if (eager) { paint(preName, preColor); mount(); if (startOpen) open(); }
+
+  function giveUp() {
+    st.className = "st";
+    if (pending) { pending = null; show({ r: "a", t: "Sorry, I couldn't connect. Please try again in a minute." }); setBusy(false); }
+  }
+  function load(tries) {
+    fetch(base + "/web/config/" + encodeURIComponent(shop)).then(function (r) {
+      if (r.status === 404) throw "gone";
+      if (!r.ok) throw "retry";
+      return r.json();
+    }).then(function (cfg) {
+      paint(cfg.name || preName, cfg.color || preColor);
+      if (!eager) mount();
+      if (greetSlot && cfg.greeting) {
+        var g = el("div", "m a", cfg.greeting);
+        msgs.insertBefore(g, msgs.firstChild);
+      }
+      ready = true;
+      st.className = "st";
+      if (startOpen && !eager) open();
+      if (pending) { var q = pending; pending = null; post(q); }
+    }).catch(function (e) {
+      if (e === "gone") { if (host.parentNode) host.parentNode.removeChild(host); return; }  // unknown shop
+      if (tries < 6) setTimeout(function () { load(tries + 1); }, 5000); else giveUp();
+    });
+  }
+  load(0);
 })();
