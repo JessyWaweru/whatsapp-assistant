@@ -32,6 +32,25 @@ def guess_language(text: str) -> str | None:
 
 
 T: dict[str, dict[str, str]] = {
+    # website chat (app/web.py)
+    "web_greeting": {EN: "Hi! I'm {shop}'s AI assistant (not a person). Ask me about products, prices or delivery.",
+                     SW: "Niaje! Mimi ni AI assistant wa {shop} (si mtu). Niulize kuhusu products, bei ama delivery."},
+    "web_handoff": {EN: "A person from the team can help with this. Chat with them on WhatsApp: {link}",
+                    SW: "Mtu wa team atakusaidia na hii. Ongea nao kwa WhatsApp: {link}"},
+    "web_unsure_link": {EN: "You can also chat with the team on WhatsApp: {link}",
+                        SW: "Unaweza pia ongea na team kwa WhatsApp: {link}"},
+    "web_handoff_prefill": {EN: "Hi {shop}, I was chatting with the assistant on your website and need a person to help.",
+                            SW: "Niaje {shop}, nilikuwa nachat na assistant kwa website yenu na nahitaji mtu anisaidie."},
+    "web_order_title": {EN: "Your order summary:", SW: "Summary ya order yako:"},
+    "web_items_total": {EN: "Items total: KES {total:,}", SW: "Jumla ya products: KES {total:,}"},
+    "web_order_demo": {EN: "This is a demo, so no payment is taken. In the live version this sends an M-Pesa prompt to your phone.",
+                       SW: "Hii ni demo, kwa hivyo hakuna malipo. Kwa version ya live, hii inatuma M-Pesa prompt kwa simu yako."},
+    "web_order_live": {EN: "Tap Continue on WhatsApp to send this to the team and finish your order there.",
+                       SW: "Bonyeza Continue on WhatsApp utume hii kwa team na umalizie order yako huko."},
+    "web_order_prefill": {EN: "Hi {shop}, I'd like to order (from your website chat):",
+                          SW: "Niaje {shop}, nataka ku-order (kutoka website chat):"},
+    "web_rate_limited": {EN: "You've sent a lot of messages in a short time. Please wait a few minutes and try again.",
+                         SW: "Umetuma messages nyingi kwa muda mfupi. Tafadhali ngoja dakika chache ujaribu tena."},
     # delivery
     "delivery_q": {EN: "🚚 *How would you like to get it?*", SW: "🚚 *Utapataje order yako?*"},
     "far_note": {EN: " (far areas may need a top-up; the team will confirm)",

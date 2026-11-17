@@ -1,0 +1,2 @@
+# TEST DATA ONLY: invalid shop id (capitals, underscore): must be skipped.
+extends: ../business.yaml

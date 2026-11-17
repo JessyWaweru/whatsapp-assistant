@@ -1,0 +1,7 @@
+# DEMO copy of GoHerbal for the demo deployment (assistant.jbnmedia.org, DEMO_MODE=true).
+# Real catalogue from data/goherbal.yaml; only the keys below are overridden.
+# Page: /demo/goherbal (noindex, not listed anywhere). Orders never take payment here.
+extends: ../../goherbal.yaml
+demo: true
+# Jessy's number, so strangers testing the demo don't message the shop (chosen 2026-11-17).
+handoff_phone: "+254 115 394 779"

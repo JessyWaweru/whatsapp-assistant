@@ -20,6 +20,10 @@ services:
         value: claude-haiku-5-5
       - key: BUSINESS_FILE
         value: data/goherbal.yaml
+      # Website chat: GoHerbal only, switched off in data/shops/goherbal/goherbal.yaml until her site launches.
+      # No DEMO_MODE here, so demo shop files are refused. Demos run on the separate assistant.jbnmedia.org service.
+      - key: SHOPS_DIR
+        value: data/shops/goherbal
       # Secrets: Render asks for these when you create the blueprint. Copy them from your .env.
       - key: WHATSAPP_TOKEN
         sync: false

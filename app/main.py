@@ -1,4 +1,4 @@
-"""FastAPI app: the WhatsApp webhook. Run with: uvicorn app.main:app --port 8000"""
+"""FastAPI app: the WhatsApp webhook and the website chat. Run with: uvicorn app.main:app --port 8000"""
 
 import asyncio
 import hmac
@@ -8,6 +8,7 @@ import re
 from contextlib import asynccontextmanager, suppress
 
 from fastapi import BackgroundTasks, FastAPI, Query, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 
 from app.assistant import Assistant
@@ -20,7 +21,9 @@ from app.orders import OrderBook
 from app.paystack import PaystackClient, verify_paystack_signature
 from app.receipt_page import receipt_html
 from app.retrieval import BM25Retriever
+from app.shops import load_shops
 from app.store import Store
+from app.web import cors_origins, web_router
 from app.whatsapp import IncomingMessage, WhatsAppClient, parse_messages, verify_signature
 
 log = logging.getLogger(__name__)
@@ -83,6 +86,17 @@ def create_app(
     app = FastAPI(title="whatsapp-assistant", lifespan=lifespan)
     app.state.assistant = assistant
     app.state.flow = flow
+
+    # Website chat widget + demo pages: same store and model, one Assistant per shop file.
+    shops = load_shops(settings.shops_dir, settings.demo_mode, assistant.store, llm, settings.system_prompt_file,
+                       top_k=settings.top_k_products, history_limit=settings.history_limit,
+                       max_words=settings.max_reply_words)
+    app.state.shops = shops
+    app.include_router(web_router(shops, settings))
+    origins = cors_origins(shops, settings)
+    if origins:
+        app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST"],
+                           allow_headers=["Content-Type"], max_age=600)
 
     async def handle(msg: IncomingMessage) -> None:
         await wa.mark_read(msg.id)

@@ -51,6 +51,22 @@ class Settings(BaseSettings):
     render_external_url: str = ""
     order_cards: bool = True  # receipt card pictures on order messages
 
+    # Website chat widget and demo pages (app/web.py). One YAML per shop in SHOPS_DIR; adding a shop is
+    # one new file plus a restart. Empty = no website chat on this deployment.
+    shops_dir: str = ""
+    # The demo deployment: serves /demo/<shop> pages and may load shops marked `demo: true`.
+    # Demo shops never take payments. Off on client deployments, which then refuse demo shop files.
+    demo_mode: bool = False
+    # Websites allowed to call /web/* from the browser, comma separated (each live web shop's own
+    # `domains` are added automatically), e.g. https://jbnmedia.org,https://www.jbnmedia.org,http://localhost:5173
+    cors_origins: str = ""
+    web_rate_limit: int = 20  # messages per session, and per IP address, in each window
+    web_rate_window_seconds: int = 600
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
+
     @property
     def base_url(self) -> str:
         return (self.public_base_url or self.render_external_url).rstrip("/")

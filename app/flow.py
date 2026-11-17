@@ -18,7 +18,8 @@ from app.cards import CardData, CardLine, hex_to_rgb, render_card, when
 from app.geo import valid_coordinates
 from app.receipt_pdf import render_receipt_pdf
 from app.config import Settings
-from app.intent import Intent, IntentExtractor
+from app.core import ASKED_PERSON, COMPLAINT, COMPLAINT_WORDS, HUMAN_WORDS, UNSURE, OrderCheck, decide, words
+from app.intent import IntentExtractor
 from app.orders import (
     ASK_PHONE, AWAITING_PAYMENT, BOT, CANCELLED, CHOOSE_DELIVERY, CONFIRM, DRAFT, FAILED, HANDOFF, HUMAN,
     IDLE, OPEN_STATUSES, PAID, PAYMENT, ASK_LANDMARK, ASK_LOCATION, ASK_NAME, Order, OrderBook,
@@ -30,15 +31,9 @@ from app.whatsapp import WhatsAppClient
 
 log = logging.getLogger(__name__)
 
-HUMAN_WORDS = {"agent", "human", "mtu"}
-COMPLAINT_WORDS = {"refund", "refunds", "complaint", "complain", "complaining", "malalamiko", "nirudishie", "rudisha"}
 YES_WORDS = {"yes", "y", "yeah", "yep", "ndio", "ndiyo", "sawa", "ok", "okay"}
 PAID_WORDS = {"paid", "nimelipa", "nimeshalipa", "nimetuma"}
 FAILED_VERIFY = {"failed", "abandoned", "reversed"}
-
-
-def words(text: str) -> list[str]:
-    return re.findall(r"[a-z0-9']+", text.lower())
 
 
 def kes(n: int) -> str:
@@ -317,23 +312,16 @@ class Flow:
                 await self.check_payment(order, by_customer=True)
                 return
 
-        if HUMAN_WORDS & set(w):
-            await self.handoff(phone, "Customer asked for a person")
-            return
-        if COMPLAINT_WORDS & set(w):
-            await self.handoff(phone, "Complaint or refund mentioned")
-            return
-
-        intent = await asyncio.to_thread(self.extractor.extract, text, self._history(phone))
+        # Same routing as the website chat (app/core.py).
+        decision = await asyncio.to_thread(decide, text, self._history(phone), self.extractor, self.business,
+                                           self.settings.max_qty_per_item, conv.language)
         # The model only adds Swahili/Sheng the word list missed; a Swahili word anywhere keeps Swahili.
-        if intent.language == "sw" and conv.language != "sw":
+        if decision.language == "sw" and conv.language != "sw":
             conv = self.orders.save_conversation(phone, language="sw")
-        if intent.intent == "human":
-            await self.handoff(phone, "Customer asked for a person")
-        elif intent.intent == "complaint":
-            await self.handoff(phone, "Complaint or refund mentioned")
-        elif intent.intent == "order":
-            await self.start_order(phone, intent, conv.step, order)
+        if decision.kind == "handoff":
+            await self.handoff(phone, decision.reason)
+        elif decision.kind == "order":
+            await self.start_order(phone, decision.order, conv.step, order)
         else:
             await self.answer(phone, text, conv.step, order)
 
@@ -345,43 +333,26 @@ class Flow:
     async def answer(self, phone: str, text: str, step: str, order: Order | None) -> None:
         reply = await asyncio.to_thread(self.assistant.answer, phone, text, False, False)
         if reply.unsure:
-            await self.handoff(phone, "Assistant couldn't answer from the shop facts")
+            await self.handoff(phone, UNSURE)
             return
         extra = self.reminder(step, order, self.lang(phone))
         await self.say(phone, f"{reply.text}\n\n{extra}" if extra else reply.text)
 
     # ------------------------------------------------------------------ ordering
 
-    async def start_order(self, phone: str, intent: Intent, step: str, current: Order | None) -> None:
+    async def start_order(self, phone: str, check: OrderCheck, step: str, current: Order | None) -> None:
+        """`check` holds the order lines already checked against the catalogue (app/core.py)."""
         lg = self.lang(phone)
         if current and current.status in (AWAITING_PAYMENT, FAILED) and step == PAYMENT:
             await self.say(phone, f"{t('order_waiting', lg, id=current.id)} {self.reminder(step, current, lg)}")
             return
-
-        merged: dict[str, list] = {}
-        problems = []
-        for line in intent.items:
-            product = self.business.product_named(line.product)
-            if product is None:
-                problems.append(t("not_found", lg, name=line.product))
-            elif not product.in_stock:
-                problems.append(t("out_of_stock", lg, name=product.name))
-            elif not 1 <= line.quantity <= self.settings.max_qty_per_item:
-                problems.append(t("qty", lg, name=product.name, max=self.settings.max_qty_per_item))
-            else:
-                entry = merged.setdefault(product.sku, [product.sku, product.name, int(round(product.price_kes)), 0])
-                entry[3] += line.quantity
-        if problems or not merged:
-            await self.say(phone, "\n".join([*problems, t("ask_product", lg)]))
-            return
-        too_many = [e for e in merged.values() if e[3] > self.settings.max_qty_per_item]
-        if too_many:
-            await self.say(phone, t("qty", lg, name=too_many[0][1], max=self.settings.max_qty_per_item))
+        if check.error:
+            await self.say(phone, check.error)
             return
 
         if current and current.status == DRAFT:
             self.orders.transition(current.id, (DRAFT,), CANCELLED)  # replaced by the new one
-        order = self.orders.create_order(phone, [tuple(e) for e in merged.values()], None, 0)
+        order = self.orders.create_order(phone, check.lines, None, 0)
         if self.business.delivery:
             self.orders.save_conversation(phone, step=CHOOSE_DELIVERY, order_id=order.id)
             await self.send_delivery_menu(phone, order)

@@ -1,0 +1,78 @@
+# JBN Media's own chat bubble on jbnmedia.org (served by the demo deployment, assistant.jbnmedia.org).
+# Built ONLY from jbn-media-website src/data/services.js (2026-11-17), incl. the clip numbers it
+# reads from plans.js. Anything services.js doesn't say is null, so the assistant says
+# "let me check with the team" instead of guessing. Keep prices in sync with services.js.
+# Live (not a demo): "orders" become a prefilled WhatsApp message to the team; no payment is taken.
+name: JBN Media
+# description, how_to_use: not in services.js, left out (the assistant says it will check with the team)
+website: null
+location: null
+pickup_point: null
+hours: null
+handoff_phone: "+254 115 394 779"
+benefits_label: What it is
+show_stock: false
+brand_color: "#7a1d3f"  # the site's --brand colour (src/styles.css)
+demo: false
+web: true
+domains: []  # jbnmedia.org is already in CORS_ORIGINS
+greeting: Hi! I'm JBN Media's AI assistant (not a person). Ask me about our services and prices.
+delivery: []
+payment_methods: []
+
+products:
+- name: WhatsApp AI assistant
+  price_kes: 30000
+  price_text: KES 30,000 one-time setup + KES 6,000 every month (WhatsApp message fees included for up to about
+    1,000 customer messages a month)
+  benefits: Replies to your customers on WhatsApp straight away, day or night, so you stop losing sales to slow
+    replies. Answers questions about your products and prices, takes orders in the chat, sends the M-Pesa
+    prompt to the customer's phone, hands the chat to you when it gets stuck, and gives a weekly summary of
+    what your customers asked.
+  keywords: [whatsapp, bot, chatbot, assistant, replies, customers, orders]
+- name: Website AI chat
+  price_kes: 15000
+  price_text: KES 15,000 one-time setup + KES 3,000 every month
+  benefits: The same assistant as a chat bubble on your website, so visitors get answers and order without
+    leaving. Answers, orders and payment prompts, right on your site. Hands the chat to you when it gets stuck.
+  keywords: [website, chat, bubble, widget, chatbot, site]
+- name: AI marketing retainer
+  price_kes: 8000
+  price_text: KES 8,000 to 15,000 every month
+  benefits: Posts, captions and short video clips for your pages, made faster with AI and checked by a person
+    before anything goes out. Posts and captions for Facebook, Instagram and TikTok, short video clips, every
+    post checked by a person.
+  keywords: [marketing, social, media, posts, captions, facebook, instagram, tiktok]
+- name: Landing page
+  price_kes: 10000
+  price_text: from KES 10,000
+  benefits: A one-page landing page that sends customers to your WhatsApp. Can add an AI assistant.
+  keywords: [website, page, landing, site]
+- name: Business website
+  price_kes: 25000
+  price_text: from KES 25,000
+  benefits: A full website that sends customers to your WhatsApp. Can add an AI assistant.
+  keywords: [website, site, web, business]
+- name: M-Pesa payments on your site
+  price_kes: 12000
+  price_text: KES 12,000
+  benefits: M-Pesa payments on the website you already have. Can add an AI assistant.
+  keywords: [mpesa, payments, pay, checkout, website]
+- name: Chama management system
+  price_kes: 40000
+  price_text: KES 40,000
+  benefits: A system that tracks your chama's contributions and loans. Can add an AI assistant.
+  keywords: [chama, contributions, loans, group, savings]
+- name: Document and statement automation
+  price_kes: 25000
+  price_text: from KES 25,000 one-time setup + optional monthly runs at KES 3,000
+  benefits: Stop typing receipts into a spreadsheet. We pull the numbers from your receipts, invoices or M-Pesa
+    statements into a sheet or dashboard you can read at a glance.
+  keywords: [receipts, invoices, statements, spreadsheet, excel, dashboard, automation, documents]
+- name: Clip bundles for creators
+  price_kes: 6000
+  price_text: from KES 6,000 a month for 15 clips; up to 20 clips a month for up to KES 10,000
+  benefits: Turn your long videos into short clips that get watched and shared. 15 short clips a month, cut from
+    your videos, lives or podcasts. Vertical format for TikTok, Reels, YouTube Shorts and WhatsApp Status.
+    Captions, strong hooks and your branding on every clip.
+  keywords: [clips, video, videos, tiktok, reels, shorts, creators, youtube, podcast]

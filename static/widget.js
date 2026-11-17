@@ -1,0 +1,195 @@
+/* JBN Media chat widget. Embed:
+ *   <script src="https://ASSISTANT-HOST/static/widget.js" data-shop="SHOP_ID" defer></script>
+ * Optional: data-open="true" opens the panel on load; data-bottom="96" lifts the bubble (px from the
+ * bottom, e.g. above the site's own WhatsApp button). Page API: window.JBNChat.open() / close() / ask(text).
+ * Vanilla JS in a Shadow DOM (no styles leak in or out). Every message is shown with textContent. */
+(function () {
+  "use strict";
+  var script = document.currentScript || document.querySelector('script[src*="widget.js"][data-shop]');
+  if (!script || window.JBNChat) return;
+  var shop = script.getAttribute("data-shop");
+  if (!shop) return;
+  var base = new URL(script.src, location.href).origin;
+  var startOpen = script.getAttribute("data-open") === "true";
+  var lift = Math.min(400, Math.max(0, parseInt(script.getAttribute("data-bottom"), 10) || 20));
+
+  function store(key, value) {
+    try {
+      if (value === undefined) return JSON.parse(localStorage.getItem(key));
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch (e) { return null; }
+  }
+  function newId() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID().replace(/-/g, "");
+    var s = ""; for (var i = 0; i < 32; i++) s += Math.floor(Math.random() * 16).toString(16);
+    return s;
+  }
+  var sidKey = "jbnchat:sid:" + shop, logKey = "jbnchat:log:" + shop;
+  var sid = store(sidKey);
+  if (typeof sid !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(sid)) { sid = newId(); store(sidKey, sid); }
+  var history = store(logKey);
+  if (!Array.isArray(history)) history = [];
+
+  var CSS = [
+    ":host{all:initial}",
+    "*{box-sizing:border-box;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}",
+    ".bub{position:fixed;right:20px;bottom:var(--b);width:60px;height:60px;border-radius:50%;border:0;cursor:pointer;",
+    "background:var(--c);color:#fff;box-shadow:0 6px 20px rgba(0,0,0,.25);display:flex;align-items:center;",
+    "justify-content:center;z-index:2147483000}",
+    ".bub svg{width:28px;height:28px;fill:currentColor}",
+    ".pan{position:fixed;right:20px;bottom:calc(var(--b) + 72px);width:370px;height:560px;max-height:calc(100vh - var(--b) - 92px);",
+    "background:#fff;color:#1c1c1c;border-radius:16px;box-shadow:0 12px 40px rgba(0,0,0,.25);display:none;",
+    "flex-direction:column;overflow:hidden;z-index:2147483001;font-size:15px;line-height:1.45}",
+    ".pan.on{display:flex}",
+    ".hd{background:var(--c);color:#fff;padding:14px 16px;display:flex;align-items:center;gap:10px}",
+    ".hd b{display:block;font-size:16px}.hd small{opacity:.85;font-size:12px}",
+    ".x{margin-left:auto;background:none;border:0;color:#fff;font-size:26px;line-height:1;cursor:pointer;padding:4px 8px}",
+    ".msgs{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px;background:#f6f6f4}",
+    ".m{max-width:85%;padding:9px 12px;border-radius:14px;white-space:pre-wrap;word-wrap:break-word}",
+    ".a{background:#fff;border:1px solid #e6e3dc;align-self:flex-start;border-bottom-left-radius:4px}",
+    ".u{background:var(--c);color:#fff;align-self:flex-end;border-bottom-right-radius:4px}",
+    ".a a{color:var(--c);word-break:break-all}",
+    ".wa{display:inline-block;margin-top:8px;background:#25d366;color:#0b2e1a!important;font-weight:600;",
+    "text-decoration:none;padding:8px 12px;border-radius:999px;word-break:normal!important}",
+    ".typ{align-self:flex-start;background:#fff;border:1px solid #e6e3dc;border-radius:14px;padding:12px 14px;display:none}",
+    ".typ.on{display:flex;gap:4px}",
+    ".typ i{width:7px;height:7px;border-radius:50%;background:#999;animation:b 1.2s infinite}",
+    ".typ i:nth-child(2){animation-delay:.2s}.typ i:nth-child(3){animation-delay:.4s}",
+    "@keyframes b{0%,60%,100%{opacity:.3;transform:none}30%{opacity:1;transform:translateY(-3px)}}",
+    "form{display:flex;gap:8px;padding:10px;border-top:1px solid #e6e3dc;background:#fff}",
+    "textarea{flex:1;resize:none;border:1px solid #d9d5cc;border-radius:12px;padding:9px 11px;font-size:16px;",
+    "max-height:110px;outline:none;color:#1c1c1c;background:#fff}",
+    "textarea:focus{border-color:var(--c)}",
+    ".s{border:0;border-radius:12px;background:var(--c);color:#fff;padding:0 16px;font-size:15px;cursor:pointer}",
+    ".s:disabled{opacity:.5;cursor:default}",
+    ".ft{font-size:11px;color:#888;text-align:center;padding:0 0 8px;background:#fff}",
+    ".ft a{color:inherit}",
+    "@media (max-width:480px){.pan{right:0;bottom:0;width:100%;height:100%;max-height:none;border-radius:0}",
+    ".pan.on~.bub{display:none}}"
+  ].join("");
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text) e.textContent = text;
+    return e;
+  }
+
+  var host = el("div");
+  host.setAttribute("data-jbnchat", shop);
+  host.style.setProperty("--b", lift + "px");
+  var root = host.attachShadow ? host.attachShadow({ mode: "open" }) : host;
+  var style = el("style"); style.textContent = CSS; root.appendChild(style);
+
+  var pan = el("div", "pan");
+  pan.setAttribute("role", "dialog");
+  var hd = el("div", "hd"), title = el("div"), nameEl = el("b", "", "Shop assistant");
+  title.appendChild(nameEl); title.appendChild(el("small", "", "AI assistant, not a person"));
+  var x = el("button", "x", "×"); x.type = "button"; x.setAttribute("aria-label", "Close chat");
+  hd.appendChild(title); hd.appendChild(x);
+  var msgs = el("div", "msgs"); msgs.setAttribute("aria-live", "polite");
+  var typ = el("div", "typ"); typ.appendChild(el("i")); typ.appendChild(el("i")); typ.appendChild(el("i"));
+  typ.setAttribute("aria-label", "Assistant is typing");
+  var form = el("form"), input = el("textarea"), send = el("button", "s", "Send");
+  input.rows = 1; input.maxLength = 1000; input.placeholder = "Type a message";
+  input.setAttribute("aria-label", "Message");
+  send.type = "submit";
+  form.appendChild(input); form.appendChild(send);
+  var ft = el("div", "ft"), credit = el("a", "", "Built by JBN Media");
+  credit.href = "https://www.jbnmedia.org"; credit.target = "_blank"; credit.rel = "noopener";
+  ft.appendChild(credit);
+  pan.appendChild(hd); pan.appendChild(msgs); pan.appendChild(form); pan.appendChild(ft);
+
+  var bub = el("button", "bub"); bub.type = "button"; bub.setAttribute("aria-label", "Open chat");
+  var svgNS = "http://www.w3.org/2000/svg", svg = document.createElementNS(svgNS, "svg"),
+      path = document.createElementNS(svgNS, "path");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  path.setAttribute("d", "M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 0-2zm3 6v2h2V9H7zm4 0v2h2V9h-2zm4 0v2h2V9h-2z");
+  svg.appendChild(path); bub.appendChild(svg);
+  root.appendChild(pan); root.appendChild(bub);
+
+  // Plain text, with https:// links made clickable (built as <a> elements, never parsed as HTML).
+  function addText(node, text) {
+    var parts = String(text).split(/(https:\/\/[^\s<>"']+)/);
+    for (var i = 0; i < parts.length; i++) {
+      if (!parts[i]) continue;
+      if (i % 2) {
+        var url = parts[i].replace(/[.,;:!?)]+$/, ""), rest = parts[i].slice(url.length);
+        var a = el("a", "", url); a.href = url; a.target = "_blank"; a.rel = "noopener nofollow";
+        node.appendChild(a);
+        if (rest) node.appendChild(document.createTextNode(rest));
+      } else node.appendChild(document.createTextNode(parts[i]));
+    }
+  }
+  function show(m) {
+    var b = el("div", "m " + (m.r === "u" ? "u" : "a"));
+    if (m.r === "u") b.textContent = m.t; else addText(b, m.t);
+    if (m.w && /^https:\/\/wa\.me\//.test(m.w)) {
+      b.appendChild(document.createElement("br"));
+      var w = el("a", "wa", m.l || "Continue on WhatsApp"); w.href = m.w; w.target = "_blank"; w.rel = "noopener";
+      b.appendChild(w);
+    }
+    msgs.insertBefore(b, typ);
+    msgs.scrollTop = msgs.scrollHeight;
+  }
+  function remember(m) {
+    history.push(m);
+    history = history.slice(-40);
+    store(logKey, history);
+    show(m);
+  }
+
+  var busy = false, ready = false, queued = null;
+  function setBusy(on) { busy = on; send.disabled = on; typ.className = on ? "typ on" : "typ"; msgs.scrollTop = msgs.scrollHeight; }
+
+  function ask(text) {
+    text = String(text || "").trim().slice(0, 1000);
+    if (!text) return;
+    open();
+    if (!ready) { queued = text; return; }
+    if (busy) return;
+    remember({ r: "u", t: text });
+    setBusy(true);
+    fetch(base + "/web/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ shop_id: shop, session_id: sid, message: text })
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; });
+    }).then(function (d) {
+      var reply = d && typeof d.reply === "string" ? d.reply : "Sorry, something went wrong. Please try again.";
+      remember({ r: "a", t: reply, w: d && d.whatsapp_url, l: d && d.whatsapp_label });
+    }).catch(function () {
+      show({ r: "a", t: "Sorry, I couldn't connect. Please check your internet and try again." });
+    }).then(function () { setBusy(false); input.focus(); });
+  }
+
+  function open() { pan.className = "pan on"; bub.setAttribute("aria-expanded", "true"); if (window.innerWidth > 480) input.focus(); }
+  function close() { pan.className = "pan"; bub.setAttribute("aria-expanded", "false"); bub.focus(); }
+
+  bub.addEventListener("click", function () { pan.className.indexOf("on") > -1 ? close() : open(); });
+  x.addEventListener("click", close);
+  pan.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
+  form.addEventListener("submit", function (e) { e.preventDefault(); var v = input.value; input.value = ""; ask(v); });
+  input.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event("submit", { cancelable: true })); }
+  });
+  msgs.appendChild(typ);
+
+  window.JBNChat = { open: open, close: close, ask: ask };
+
+  fetch(base + "/web/config/" + encodeURIComponent(shop)).then(function (r) {
+    if (!r.ok) throw new Error("unknown shop");
+    return r.json();
+  }).then(function (cfg) {
+    host.style.setProperty("--c", /^#[0-9a-fA-F]{6}$/.test(cfg.color) ? cfg.color : "#1f7a4d");
+    nameEl.textContent = cfg.name || "Shop assistant";
+    pan.setAttribute("aria-label", "Chat with " + nameEl.textContent);
+    if (!history.length && cfg.greeting) show({ r: "a", t: cfg.greeting });
+    for (var i = 0; i < history.length; i++) show(history[i]);
+    document.body.appendChild(host);
+    ready = true;
+    if (startOpen || queued) open();
+    if (queued) { var q = queued; queued = null; ask(q); }
+  }).catch(function () { /* unknown shop or offline: show nothing */ });
+})();

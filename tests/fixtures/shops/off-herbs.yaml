@@ -1,0 +1,3 @@
+# TEST DATA ONLY: website chat switched off (like GoHerbal before her site launches).
+extends: ../business.yaml
+web: false

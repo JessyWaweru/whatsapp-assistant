@@ -1,0 +1,4 @@
+# TEST DATA ONLY: a demo shop on top of the made-up test catalogue.
+extends: ../business.yaml
+demo: true
+whatsapp_number: "+254 700 000 001"

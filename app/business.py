@@ -16,6 +16,7 @@ UNKNOWN = "Not provided (say: let me check with the team)"
 class Product(BaseModel):
     name: str
     price_kes: float
+    price_text: str | None = None  # shown instead of price_kes when a price isn't one number ("KES 30,000 setup + ...")
     size: str | None = None
     benefits: str = ""
     how_to_use: str = ""
@@ -31,12 +32,13 @@ class Product(BaseModel):
     def search_text(self) -> str:
         return " ".join([self.name, self.benefits, self.how_to_use, *self.keywords])
 
-    def as_fact(self) -> str:
-        stock = "in stock" if self.in_stock else "OUT OF STOCK"
+    def as_fact(self, benefits_label: str = "Traditionally used for", show_stock: bool = True) -> str:
+        stock = ("in stock" if self.in_stock else "OUT OF STOCK") if show_stock else "available"
         size = f", size {self.size}" if self.size else ""
+        price = self.price_text or f"KES {self.price_kes:,.0f}"
         return (
-            f"- {self.name}: KES {self.price_kes:,.0f}{size}, {stock}.\n"
-            f"  Traditionally used for: {self.benefits or UNKNOWN}\n"
+            f"- {self.name}: {price}{size}, {stock}.\n"
+            f"  {benefits_label}: {self.benefits or UNKNOWN}\n"
             f"  How to use: {self.how_to_use or UNKNOWN}"
         )
 
@@ -99,6 +101,8 @@ class Business(BaseModel):
     timezone: str = "Africa/Nairobi"
     hours: str | None = None
     handoff_phone: str | None = None
+    benefits_label: str = "Traditionally used for"  # product facts label; e.g. "What it is" for services
+    show_stock: bool = True  # false for services, so the assistant never says "in stock"
     brand_color: str | None = None  # hex like "#1f7a4d", used on order cards and receipt pages
     pickup_location: LatLng | None = None  # where riders start from; needed for distance-based fees
     rider_fees: RiderFees | None = None

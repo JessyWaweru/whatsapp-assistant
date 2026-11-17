@@ -1,6 +1,6 @@
 # whatsapp-assistant
 
-A WhatsApp AI assistant that answers a shop's customers in English, Swahili or Sheng, using only that shop's own product list, prices and delivery fees.
+A WhatsApp (and website chat) AI assistant that answers a shop's customers in English, Swahili or Sheng, using only that shop's own product list, prices and delivery fees.
 
 Built by JBN Media. The first client is GoHerbal (Nairobi). Each business is one YAML file, so the same code serves any shop.
 
@@ -85,6 +85,80 @@ From a verified phone:
 3. **M-Pesa prompt:** `YES` to charge your WhatsApp number (or send `0710 000 000`, the Paystack test number) → "Check your phone 📱".
 4. **Paid:** when `charge.success` arrives (or you reply `PAID`), you get "✅ Payment received" and the owner's phone gets "💰 New paid order".
 5. **Handoff:** "Nataka kuongea na agent" → "mtu atakutumia message soon", and the owner gets the alert with the last 5 messages and a ✅ Resolved button. The assistant keeps answering other questions; tap Resolved to close the case.
+
+## Website widget
+
+The same assistant as a chat bubble on any website, plus a private demo page per prospect shop. It uses the same core as WhatsApp: the routing between a person, an order and a question (`app/core.py`), the same answer pipeline (`Assistant.answer`), the same rules in `prompts/system.md` (answers only from that shop's catalogue, no health claims, says it's an AI assistant and not a person) and the same 10-message history.
+
+### Embed it
+
+One script tag, just before `</body>`:
+
+```html
+<script src="https://assistant.jbnmedia.org/static/widget.js" data-shop="SHOP_ID" defer></script>
+```
+
+The host is the service's `PUBLIC_BASE_URL`. Optional attributes: `data-open="true"` opens the chat on load, and `data-bottom="96"` lifts the bubble that many pixels from the bottom (e.g. above the site's own WhatsApp button). The page can also call `window.JBNChat.open()`, `.close()` and `.ask("question")`.
+
+`static/widget.js` is one vanilla JS file (about 11 KB, no build step). It runs inside a Shadow DOM, so the site's CSS and the widget's CSS don't touch each other. It shows every message as plain text (`textContent`) and goes full screen on phones (under 480px). A random session id and the last 40 messages are kept in the visitor's `localStorage`. The bubble's name and colour come from `GET /web/config/<shop>`.
+
+The site's own origin must be allowed by CORS (see `CORS_ORIGINS` below, or the shop's `domains`).
+
+### What it does
+
+| Customer says | Reply |
+|---|---|
+| A question | Answer from that shop's catalogue. If the assistant isn't sure, the reply also has a wa.me link to the shop. |
+| "agent", "human", a complaint, a refund | `handoff: true` and a wa.me link to the shop's WhatsApp number |
+| An order, **demo shop** | Order summary from catalogue prices + "In the live version this sends an M-Pesa prompt". Never calls Paystack. |
+| An order, **live shop** | Order summary + a **Continue on WhatsApp** button (wa.me link with the order prefilled). The web never takes payment. |
+
+`POST /web/chat` takes `{shop_id, session_id, message}` and returns `{reply, handoff, whatsapp_url, whatsapp_label}`. The message must be 1 to 1,000 characters (else 422), and an unknown or switched-off shop gets 404. Each session and each IP address gets 20 messages per 10 minutes. Over that, it returns 429 with a friendly "please wait" reply. The IP comes from Cloudflare's `CF-Connecting-IP` on Render. The limiter lives in memory, so a restart resets it. Web chats are stored in the same table as WhatsApp chats, under `web:<shop>:<session>`.
+
+### Settings (`.env` / Render Environment)
+
+| Key | GoHerbal service | Demo service (assistant.jbnmedia.org) |
+|---|---|---|
+| `SHOPS_DIR` | `data/shops/goherbal` | `data/shops/demo` |
+| `DEMO_MODE` | `false` (demo shop files are refused) | `true` (serves `/demo/<shop>`) |
+| `CORS_ORIGINS` | GoHerbal's site, once web chat is on | `https://jbnmedia.org,https://www.jbnmedia.org` |
+| `PUBLIC_BASE_URL` | (Render's URL is used) | `https://assistant.jbnmedia.org` |
+| `PAYSTACK_SECRET_KEY` | JBN Media `sk_test_` | JBN Media `sk_test_` (the web never uses it) |
+| `WEB_RATE_LIMIT` / `WEB_RATE_WINDOW_SECONDS` | 20 / 600 | 20 / 600 |
+
+Add `http://localhost:5173,http://localhost:8000` to `CORS_ORIGINS` for local development. Each live web shop's `domains` are allowed automatically. Same code on both services; only the environment differs.
+
+### Shop files
+
+One YAML per shop in `SHOPS_DIR`. The file name is the shop id (lowercase letters, digits and dashes), e.g. `data/shops/demo/goherbal.yaml` is `goherbal`. A shop file is a normal business YAML (see "Use it for another business"), plus these web keys:
+
+```yaml
+extends: ../../goherbal.yaml   # optional: reuse a business file and override only the keys below
+demo: true                     # demo page at /demo/<id>; orders never take payment (needs DEMO_MODE=true)
+web: true                      # false = website chat off for this shop (404)
+whatsapp_number: "+254 7XX XXX XXX"  # handoff / Continue-on-WhatsApp target (default: handoff_phone)
+domains: [https://shop.example]      # the shop's own site, allowed by CORS (live shops only)
+brand_color: "#1f7a4d"               # bubble colour (default green)
+suggested_questions: [...]           # optional: the demo page's 3 buttons (default: built from the catalogue)
+greeting: "..."                      # optional: the widget's first message
+benefits_label: What it is           # optional: for services instead of herbs (default "Traditionally used for")
+show_stock: false                    # optional: for services, never say "in stock"
+```
+
+Products can have `price_text` when a price isn't one number (e.g. "KES 30,000 setup + KES 6,000 every month"). The summary then shows that text and no total. A file that fails to load is logged and skipped, so one typo doesn't take down the other shops.
+
+### Add a demo shop for a prospect
+
+1. Create `data/shops/demo/<shop-id>.yaml` from the prospect's real catalogue, with `demo: true` and `handoff_phone` set to Jessy's number, so testers don't message the shop. Use `null` for anything you don't know.
+2. Check it locally: `SHOPS_DIR=data/shops/demo DEMO_MODE=true uvicorn app.main:app --port 8000`, then open `http://localhost:8000/demo/<shop-id>`.
+3. Commit, push, and restart the demo service if it doesn't redeploy.
+4. Send the prospect `https://assistant.jbnmedia.org/demo/<shop-id>`.
+
+Demo pages are `noindex` and listed nowhere. `/demo` with no shop is a 404, so the only way in is the link you send.
+
+### Turn on GoHerbal's website chat (when her site launches)
+
+In `data/shops/goherbal/goherbal.yaml`, set `web: true` and check `domains` is her live site. Push, then add the script tag with `data-shop="goherbal"` to her site, using the GoHerbal service's URL as the host.
 
 ## Setup (WSL Ubuntu, Python 3.12)
 
@@ -198,6 +272,11 @@ app/receipt_page.py  the "View order" receipt page
 app/texts.py       customer-facing wording in English and Swahili (one language per customer)
 app/intent.py      Claude structured output: intent + product + quantity (never prices)
 app/orders.py      Order, OrderItem and per-phone Conversation tables
+app/core.py        channel-agnostic routing (handoff / order / question) shared by WhatsApp and web
+app/shops.py       loads the website chat shops (one YAML per shop in SHOPS_DIR)
+app/web.py         website chat API, rate limit, demo pages
+static/widget.js   the embeddable chat bubble
+data/shops/        shop files: demo/ (demo service), goherbal/ (GoHerbal service)
 app/paystack.py    M-Pesa charge, transaction verify, webhook signature
 app/phone.py       Kenyan M-Pesa number normalisation
 scripts/demo_seed.py  reset the DB and check .env before a demo

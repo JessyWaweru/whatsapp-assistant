@@ -1,4 +1,4 @@
-"""The answer pipeline shared by the WhatsApp webhook and the CLI chat."""
+"""The answer pipeline shared by the WhatsApp webhook, the website chat and the CLI chat."""
 
 import logging
 import re
@@ -29,6 +29,29 @@ def limit_words(text: str, max_words: int) -> str:
         return clipped[: sentence_ends[-1]].strip()
     return clipped.rstrip(",;:") + "…"
 
+
+# Channel-specific lines of prompts/system.md. The WhatsApp ones are the original wording, unchanged.
+CHANNELS = {
+    "whatsapp": {
+        "channel_role": "WhatsApp assistant",
+        "channel_where": "on WhatsApp",
+        "ordering": (
+            'Customers can order and pay with M-Pesa right here in this chat: they just say what they want and how '
+            'many (e.g. "I want 2 Moringa Vitality Powder"), and the order steps start automatically. You never write '
+            "order totals, confirm orders or payments, or ask for M-Pesa numbers yourself; that is handled separately. "
+            "The website checkout also works."
+        ),
+    },
+    "web": {
+        "channel_role": "website chat assistant",
+        "channel_where": "in the chat window on the shop's website",
+        "ordering": (
+            "Customers can start an order right here in this chat: they just say what they want and how many, and an "
+            "order summary is made automatically. You never write order totals, confirm orders or payments, or ask "
+            "for M-Pesa numbers yourself; that is handled separately."
+        ),
+    },
+}
 
 UNSURE_PHRASES = ("check with the team", "nicheki na team", "nichek na team", "cheki na team")
 
@@ -74,13 +97,15 @@ class Assistant:
                 products.append(p)
         return products
 
-    def build_system_prompt(self, user_text: str, history: list[dict] | None = None) -> str:
+    def build_system_prompt(self, user_text: str, history: list[dict] | None = None,
+                            channel: str = "whatsapp") -> str:
         products = self.products_for(user_text, history or [])
         return self.prompt_template.format(
+            **CHANNELS[channel],
             shop_name=self.business.name,
             now=datetime.now(TIMEZONE).strftime("%A %d %B %Y, %H:%M"),
             shop_facts=self.business.facts_text(),
-            products="\n".join(p.as_fact() for p in products) or NO_PRODUCTS,
+            products="\n".join(p.as_fact(self.business.benefits_label, self.business.show_stock) for p in products) or NO_PRODUCTS,
         )
 
     def _history(self, phone: str) -> list[dict]:
@@ -93,15 +118,17 @@ class Assistant:
     def reply(self, phone: str, text: str) -> str:
         return self.answer(phone, text).text
 
-    def answer(self, phone: str, text: str, save_question: bool = True, save_answer: bool = True) -> Reply:
+    def answer(self, phone: str, text: str, save_question: bool = True, save_answer: bool = True,
+               channel: str = "whatsapp") -> Reply:
         """Like reply(), but also says whether the assistant was unsure (used for human handoff).
-        The WhatsApp flow saves messages itself, so it turns the saving off."""
+        The WhatsApp flow and the web chat save messages themselves, so they turn the saving off.
+        `phone` is the conversation key: a phone number, or "web:<shop>:<session>" for the website."""
         text = text.strip()
         if save_question:
             self.store.add_message(phone, "user", text)
         messages = self._history(phone)
         try:
-            answer = self.llm.generate(self.build_system_prompt(text, messages), messages)
+            answer = self.llm.generate(self.build_system_prompt(text, messages, channel), messages)
             answer = limit_words(answer, self.max_words)
             unsure = any(p in answer.lower() for p in UNSURE_PHRASES)
         except LLMError as e:

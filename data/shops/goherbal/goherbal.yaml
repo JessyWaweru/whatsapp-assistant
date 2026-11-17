@@ -1,0 +1,11 @@
+# GoHerbal's own deployment (whatsapp-assistant-goherbal, SHOPS_DIR=data/shops/goherbal).
+# Website chat is OFF until her new site launches (around 2026-11-30). To switch it on:
+# set `web: true`, check `domains` is her live site, push, and add the widget script tag to her site.
+# Live web orders don't take payment: they hand the order summary to WhatsApp (wa.me link).
+extends: ../../goherbal.yaml
+web: false
+demo: false
+# Allowed to call /web/chat from the browser once web is on. TODO: confirm the new site's domain.
+domains:
+  - https://goherbal.health
+  - https://www.goherbal.health

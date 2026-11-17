@@ -1,0 +1,5 @@
+# TEST DATA ONLY: a live web shop (orders hand over to WhatsApp, never Paystack).
+extends: ../business.yaml
+name: Live Herbs
+demo: false
+domains: [https://live-herbs.example]
