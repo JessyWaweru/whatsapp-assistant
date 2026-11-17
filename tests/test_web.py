@@ -285,3 +285,18 @@ def test_business_notes_reach_the_prompt():
     b = Business(name="X", notes=["Projects start with a 50% deposit."])
     assert "Other facts:\n- Projects start with a 50% deposit." in b.facts_text()
     assert "Other facts" not in Business(name="Y").facts_text()
+
+
+def test_unclear_order_gets_a_normal_answer_not_the_canned_question(web, fake_anthropic):
+    fake_anthropic.intent = {"intent": "order", "items": []}
+    body = chat(web, "I want something for my shop").json()
+    assert body["reply"] == fake_anthropic.reply
+    assert "how many" not in body["reply"].lower()
+    assert fake_anthropic.requests  # went to the model
+
+
+def test_whatsapp_still_asks_which_product_for_an_unclear_order():
+    from app.core import check_items
+    from app.business import Business
+    check = check_items([], Business(name="X"), 20, "en")
+    assert check.unclear and check.error == "Which product would you like, and how many?"

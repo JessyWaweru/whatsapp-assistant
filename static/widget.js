@@ -172,7 +172,15 @@
     }).then(function () { setBusy(false); input.focus(); });
   }
 
-  function open() { pan.className = "pan on"; if (!ready) st.className = "st on"; bub.setAttribute("aria-expanded", "true"); if (window.innerWidth > 480) input.focus(); }
+  // Phones: keep the panel above the on-screen keyboard (iOS doesn't shrink fixed elements for it).
+  var vv = window.visualViewport;
+  function fit() {
+    if (!vv || window.innerWidth > 480 || pan.className.indexOf("on") < 0) { pan.style.top = pan.style.height = pan.style.bottom = ""; return; }
+    pan.style.top = vv.offsetTop + "px"; pan.style.bottom = "auto"; pan.style.height = vv.height + "px";
+    msgs.scrollTop = msgs.scrollHeight;
+  }
+  if (vv) { vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit); }
+  function open() { pan.className = "pan on"; fit(); if (!ready) st.className = "st on"; bub.setAttribute("aria-expanded", "true"); if (window.innerWidth > 480) input.focus(); }
   function close() { pan.className = "pan"; bub.setAttribute("aria-expanded", "false"); bub.focus(); }
 
   bub.addEventListener("click", function () { pan.className.indexOf("on") > -1 ? close() : open(); });

@@ -29,6 +29,7 @@ class OrderCheck:
     """Order lines checked against the catalogue. `error` is the full message to send instead, if any."""
     lines: list[tuple[str, str, int, int]] = field(default_factory=list)  # (sku, name, unit price KES, qty)
     error: str | None = None
+    unclear: bool = False  # wants to buy but named nothing from the catalogue ("I want an assistant for my biz")
 
 
 @dataclass
@@ -55,7 +56,7 @@ def check_items(items: list[OrderLine], business: Business, max_qty: int, lang: 
             entry = merged.setdefault(product.sku, [product.sku, product.name, int(round(product.price_kes)), 0])
             entry[3] += line.quantity
     if problems or not merged:
-        return OrderCheck(error="\n".join([*problems, t("ask_product", lang)]))
+        return OrderCheck(error="\n".join([*problems, t("ask_product", lang)]), unclear=not merged and not problems)
     too_many = [e for e in merged.values() if e[3] > max_qty]
     if too_many:
         return OrderCheck(error=t("qty", lang, name=too_many[0][1], max=max_qty))

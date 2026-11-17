@@ -127,9 +127,9 @@ class WebChat:
         lang = decision.language or lang
         if decision.kind == "handoff":
             result = self._handoff(shop, lang)
-        elif decision.kind == "order":
+        elif decision.kind == "order" and not decision.order.unclear:
             result = self._order(shop, decision.order, lang)
-        else:
+        else:  # a question, or an order that names nothing yet: let the assistant reply naturally
             reply = shop.assistant.answer(key, text, save_question=False, save_answer=False, channel="web")
             result = WebReply(reply.text)
             if reply.unsure:  # couldn't answer from the facts: offer a person too
