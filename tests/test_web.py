@@ -259,7 +259,7 @@ def test_real_shop_files_load(settings, fake_anthropic, folder, shop_id, demo, w
     shop = shops[shop_id]
     assert shop.demo is demo and shop.web_settings.web is web_on
     if folder.endswith("demo"):  # demo instance: strangers reach Jessy, not the shop
-        assert shop.whatsapp_digits == "254115394779"
+        assert shop.whatsapp_digits == "254115393779"
 
 
 def test_goherbal_service_refuses_demo_shop_files(settings, fake_anthropic):
@@ -276,3 +276,10 @@ def test_whatsapp_prompt_wording_is_unchanged_by_the_web_channel(assistant):
     assert "The website checkout also works." in prompt
     assert "Traditionally used for:" in prompt
 
+
+
+def test_business_notes_reach_the_prompt():
+    from app.business import Business
+    b = Business(name="X", notes=["Projects start with a 50% deposit."])
+    assert "Other facts:\n- Projects start with a 50% deposit." in b.facts_text()
+    assert "Other facts" not in Business(name="Y").facts_text()

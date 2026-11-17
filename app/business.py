@@ -108,6 +108,7 @@ class Business(BaseModel):
     rider_fees: RiderFees | None = None
     delivery: list[DeliveryOption] = Field(default_factory=list)
     payment_methods: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)  # other confirmed facts / FAQ answers, one per line
     messages: FixedMessages = Field(default_factory=FixedMessages)
     products: list[Product] = Field(default_factory=list)
 
@@ -131,6 +132,7 @@ class Business(BaseModel):
             *self._rider_fee_facts(),
             "Payment methods:",
             *([f"- {m}" for m in self.payment_methods] or [f"- {UNKNOWN}"]),
+            *(["Other facts:", *[f"- {n}" for n in self.notes]] if self.notes else []),
         ]
         if not self.real_products:
             lines.append(

@@ -4,4 +4,4 @@
 extends: ../../goherbal.yaml
 demo: true
 # Jessy's number, so strangers testing the demo don't message the shop (chosen 2026-11-17).
-handoff_phone: "+254 115 394 779"
+handoff_phone: "+254 115 393 779"

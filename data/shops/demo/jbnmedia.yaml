@@ -1,15 +1,18 @@
 # JBN Media's own chat bubble on jbnmedia.org (served by the demo deployment, assistant.jbnmedia.org).
-# Built ONLY from jbn-media-website src/data/services.js (2026-11-17), incl. the clip numbers it
-# reads from plans.js. Anything services.js doesn't say is null, so the assistant says
-# "let me check with the team" instead of guessing. Keep prices in sync with services.js.
+# Facts from the jbn-media-website repo (2026-11-17): src/data/services.js (services, prices),
+# src/config.js (location, hours, number), src/data/plans.js (payment terms, setup time, FAQs, clips,
+# Website Care), src/data/company.js (what JBN Media does) and src/pages/Services.jsx (what's included).
+# Keep in sync with the site when prices change.
 # Live (not a demo): "orders" become a prefilled WhatsApp message to the team; no payment is taken.
 name: JBN Media
-# description, how_to_use: not in services.js, left out (the assistant says it will check with the team)
-website: null
-location: null
+description: An AI agency for Kenyan businesses. It sets up WhatsApp and website AI assistants that answer
+  customers, take orders and send the M-Pesa prompt, and builds websites, M-Pesa payments, Chama/SACCO systems
+  and document automation. It also runs AI-assisted social media marketing.
+website: https://jbnmedia.org
+location: Kenya
 pickup_point: null
-hours: null
-handoff_phone: "+254 115 394 779"
+hours: Mon to Sat, 8am to 6pm
+handoff_phone: "+254 115 393 779"
 benefits_label: What it is
 show_stock: false
 brand_color: "#7a1d3f"  # the site's --brand colour (src/styles.css)
@@ -18,7 +21,23 @@ web: true
 domains: []  # jbnmedia.org is already in CORS_ORIGINS
 greeting: Hi! I'm JBN Media's AI assistant (not a person). Ask me about our services and prices.
 delivery: []
-payment_methods: []
+payment_methods:
+  - M-Pesa
+  - "Projects: 50% deposit to start; the balance is paid on handover, once you are happy"
+  - "Monthly plans: month to month, no contract; cancel anytime by letting us know before the next month starts"
+
+notes:
+  - "How a project starts: a free 15-minute call, then a clear fixed quote before any work begins."
+  - "Why prices say \"from\": the \"from\" price covers the standard package. More pages, features or integrations get a clear fixed quote before we start."
+  - "AI assistant setup takes about 1 to 2 weeks: we build and test it on the client's own products and prices, and it goes live on their WhatsApp or website once they are happy with its answers."
+  - "When the AI assistant doesn't know an answer it hands the chat to the business owner or staff, and those questions show up in the weekly summary."
+  - "Data: the assistant runs on the client's own WhatsApp Business account and their own M-Pesa or payment account, so customers and money stay with them. Customers are told they are chatting with an assistant, and staff can take over any chat at any time. Only details needed to serve the customer are kept, such as what they ordered and where to deliver it."
+  - "WhatsApp message fees above about 1,000 customer messages a month: we warn the client first and bill the extra at cost."
+  - "M-Pesa options supported: STK Push (PIN prompt on the customer's phone), Till numbers (Buy Goods) and Paybill. We help clients get set up with Safaricom if they are not yet."
+  - "Domains: clients don't need one already. We can register one and set everything up, or use the one they have."
+  - "Content: we create posts and clips from photos and videos clients already have (sent on WhatsApp), plus designed graphics and AI-assisted visuals. Professional shoots can be arranged through a partner agency."
+  - "Ad spend is not included in marketing plans: the ad budget is paid directly to Meta, and we report what each enquiry cost every month."
+  - "Case studies: we built GoHerbal's online shop (M-Pesa and card checkout, delivery options, live order tracking) and GoHerbal's WhatsApp AI assistant."
 
 products:
 - name: WhatsApp AI assistant
@@ -28,41 +47,69 @@ products:
   benefits: Replies to your customers on WhatsApp straight away, day or night, so you stop losing sales to slow
     replies. Answers questions about your products and prices, takes orders in the chat, sends the M-Pesa
     prompt to the customer's phone, hands the chat to you when it gets stuck, and gives a weekly summary of
-    what your customers asked.
+    what your customers asked. Setup takes about 1 to 2 weeks.
   keywords: [whatsapp, bot, chatbot, assistant, replies, customers, orders]
 - name: Website AI chat
   price_kes: 15000
   price_text: KES 15,000 one-time setup + KES 3,000 every month
   benefits: The same assistant as a chat bubble on your website, so visitors get answers and order without
     leaving. Answers, orders and payment prompts, right on your site. Hands the chat to you when it gets stuck.
+    Setup takes about 1 to 2 weeks.
   keywords: [website, chat, bubble, widget, chatbot, site]
 - name: AI marketing retainer
   price_kes: 8000
   price_text: KES 8,000 to 15,000 every month
   benefits: Posts, captions and short video clips for your pages, made faster with AI and checked by a person
     before anything goes out. Posts and captions for Facebook, Instagram and TikTok, short video clips, every
-    post checked by a person.
+    post checked by a person. No shoots needed.
   keywords: [marketing, social, media, posts, captions, facebook, instagram, tiktok]
 - name: Landing page
   price_kes: 10000
   price_text: from KES 10,000
-  benefits: A one-page landing page that sends customers to your WhatsApp. Can add an AI assistant.
+  benefits: A one-page landing page that works on phones and sends customers straight to your WhatsApp, with a
+    WhatsApp button and enquiry form. M-Pesa payments or an AI chat can be added.
   keywords: [website, page, landing, site]
 - name: Business website
   price_kes: 25000
   price_text: from KES 25,000
-  benefits: A full website that sends customers to your WhatsApp. Can add an AI assistant.
+  benefits: A full business website of up to 5 pages on your own domain. Works on phones, sends customers to
+    your WhatsApp, has a WhatsApp button and enquiry form. Optional M-Pesa payments and AI chat. Ready in 2 to
+    3 weeks.
   keywords: [website, site, web, business]
 - name: M-Pesa payments on your site
   price_kes: 12000
-  price_text: KES 12,000
-  benefits: M-Pesa payments on the website you already have. Can add an AI assistant.
-  keywords: [mpesa, payments, pay, checkout, website]
+  price_text: from KES 12,000
+  benefits: M-Pesa and card payments on the website you already have, or a shop built around them, like
+    GoHerbal's. Customers pay with a PIN prompt on their own phone, you get confirmed paid orders instead of
+    chasing screenshots, with delivery fees, receipts and order tracking. STK Push, Till (Buy Goods), Paybill or
+    card. Ready in about 1 week.
+  keywords: [mpesa, payments, pay, checkout, website, stk, till, paybill]
 - name: Chama management system
   price_kes: 40000
-  price_text: KES 40,000
-  benefits: A system that tracks your chama's contributions and loans. Can add an AI assistant.
-  keywords: [chama, contributions, loans, group, savings]
+  price_text: from KES 40,000
+  benefits: Replaces the notebook and spreadsheet with a system that tracks every contribution and gives members
+    their own statements. Loans on reducing balance or flat rate, with interest and repayment schedules right to
+    the shilling (designed by an actuarial science graduate). M-Pesa contributions. Can add an AI assistant that
+    answers members.
+  keywords: [chama, sacco, contributions, loans, group, savings]
+- name: Custom business software
+  price_kes: 50000
+  price_text: from KES 50,000
+  benefits: Booking systems, stock and sales tracking, school fee portals, customer dashboards, built around how
+    you already work. Works on phone and computer, M-Pesa where you need it, fixed quote before we start.
+  keywords: [software, system, booking, stock, inventory, portal, dashboard, custom]
+- name: Website maintenance
+  price_kes: 10000
+  price_text: from KES 10,000 (one-off job)
+  benefits: Fixes and updates existing websites, including ones we did not build. Errors, broken pages and forms,
+    speed, security and mobile fixes, content, price and design updates. Free check of your site before we quote.
+  keywords: [maintenance, fix, broken, slow, update, repair, website]
+- name: Website Care
+  price_kes: 3000
+  price_text: from KES 3,000 every month
+  benefits: An ongoing monthly plan for a site we look after. Hosting, content updates, fixes and security
+    updates, so you never have to think about it.
+  keywords: [hosting, care, monthly, updates, website]
 - name: Document and statement automation
   price_kes: 25000
   price_text: from KES 25,000 one-time setup + optional monthly runs at KES 3,000
@@ -72,7 +119,7 @@ products:
 - name: Clip bundles for creators
   price_kes: 6000
   price_text: from KES 6,000 a month for 15 clips; up to 20 clips a month for up to KES 10,000
-  benefits: Turn your long videos into short clips that get watched and shared. 15 short clips a month, cut from
-    your videos, lives or podcasts. Vertical format for TikTok, Reels, YouTube Shorts and WhatsApp Status.
-    Captions, strong hooks and your branding on every clip.
-  keywords: [clips, video, videos, tiktok, reels, shorts, creators, youtube, podcast]
+  benefits: Send us your long videos, such as Instagram or TikTok lives, YouTube videos, podcasts, church services
+    or event recordings. We cut out the best moments into short, captioned vertical clips for TikTok, Reels,
+    YouTube Shorts and WhatsApp Status, with strong hooks and your branding on every clip.
+  keywords: [clips, video, videos, tiktok, reels, shorts, creators, youtube, podcast, lives]
