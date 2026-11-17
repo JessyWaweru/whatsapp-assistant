@@ -88,7 +88,7 @@
   var pan = el("div", "pan");
   pan.setAttribute("role", "dialog");
   var hd = el("div", "hd"), title = el("div"), nameEl = el("b", "", "Shop assistant");
-  title.appendChild(nameEl); title.appendChild(el("small", "", "AI assistant, not a person"));
+  title.appendChild(nameEl); title.appendChild(el("small", "", "Assistant"));
   var x = el("button", "x", "×"); x.type = "button"; x.setAttribute("aria-label", "Close chat");
   hd.appendChild(title); hd.appendChild(x);
   var msgs = el("div", "msgs"); msgs.setAttribute("aria-live", "polite");

@@ -33,8 +33,8 @@ def guess_language(text: str) -> str | None:
 
 T: dict[str, dict[str, str]] = {
     # website chat (app/web.py)
-    "web_greeting": {EN: "Hi! I'm {shop}'s AI assistant (not a person). Ask me about products, prices or delivery.",
-                     SW: "Niaje! Mimi ni AI assistant wa {shop} (si mtu). Niulize kuhusu products, bei ama delivery."},
+    "web_greeting": {EN: "Hi! I'm {shop}'s assistant. Ask me about products, prices or delivery.",
+                     SW: "Niaje! Mimi ni assistant wa {shop}. Niulize kuhusu products, bei ama delivery."},
     "web_handoff": {EN: "A person from the team can help with this. Chat with them on WhatsApp: {link}",
                     SW: "Mtu wa team atakusaidia na hii. Ongea nao kwa WhatsApp: {link}"},
     "web_unsure_link": {EN: "You can also chat with the team on WhatsApp: {link}",

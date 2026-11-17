@@ -88,7 +88,7 @@ From a verified phone:
 
 ## Website widget
 
-The same assistant as a chat bubble on any website, plus a private demo page per prospect shop. It uses the same core as WhatsApp: the routing between a person, an order and a question (`app/core.py`), the same answer pipeline (`Assistant.answer`), the same rules in `prompts/system.md` (answers only from that shop's catalogue, no health claims, says it's an AI assistant and not a person) and the same 10-message history.
+The same assistant as a chat bubble on any website, plus a private demo page per prospect shop. It uses the same core as WhatsApp: the routing between a person, an order and a question (`app/core.py`), the same answer pipeline (`Assistant.answer`), the same rules in `prompts/system.md` (answers only from that shop's catalogue, no health claims, never claims to be a human; the AI disclosure lives in jbnmedia.org's privacy policy and terms) and the same 10-message history.
 
 ### Embed it
 

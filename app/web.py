@@ -184,7 +184,7 @@ def demo_page(shop: Shop) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="data:,">
-<title>{name}: your AI shop assistant (demo)</title>
+<title>{name}: your shop assistant (demo)</title>
 <style>
   :root {{ --brand: {color}; }}
   * {{ box-sizing: border-box; }}
@@ -205,7 +205,7 @@ def demo_page(shop: Shop) -> str:
 </head>
 <body>
 <main>
-  <h1><span>{name}</span>: your AI shop assistant (demo)</h1>
+  <h1><span>{name}</span>: your shop assistant (demo)</h1>
   <p>Ask about products, prices and delivery, the way a customer would. It answers only from
   {name}'s own catalogue. This is a demo: no payments are taken, and chats aren't saved
   (they're deleted when you leave or reload the page).</p>
@@ -213,7 +213,7 @@ def demo_page(shop: Shop) -> str:
 {buttons}
   </div>
 </main>
-<footer>Built by <a href="https://www.jbnmedia.org" rel="noopener">JBN Media</a></footer>
+<footer>Built by <a href="https://www.jbnmedia.org" rel="noopener">JBN Media</a> · <a href="https://jbnmedia.org/privacy" rel="noopener">Privacy</a></footer>
 <script src="/static/widget.js" data-shop="{shop_attr}" data-open="true" defer></script>
 <script>
   document.querySelectorAll(".q").forEach(function (b) {{

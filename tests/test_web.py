@@ -44,7 +44,7 @@ def test_happy_path_answers_from_the_model(web, fake_anthropic):
     system = fake_anthropic.requests[-1]["system"]
     assert "website chat assistant for Test Herbs" in system
     assert CHAMOMILE in system  # retrieval over that shop's catalogue
-    assert "not a person" in system  # same guardrails as WhatsApp
+    assert "Never claim to be a human" in system  # same guardrails as WhatsApp
     assert "never say a product treats, cures or prevents a disease" in system.lower()
 
 
@@ -188,7 +188,7 @@ def test_config_for_the_widget(web):
     cfg = web.get("/web/config/demo-herbs").json()
     assert cfg["name"] == "Test Herbs" and cfg["demo"] is True
     assert cfg["color"] == "#1f7a4d"  # no brand_color: default
-    assert "AI assistant" in cfg["greeting"] and "not a person" in cfg["greeting"]
+    assert cfg["greeting"] == "Hi! I'm Test Herbs's assistant. Ask me about products, prices or delivery."
 
 
 def test_widget_is_served_small_and_never_uses_innerhtml(web):
@@ -204,7 +204,7 @@ def test_demo_page(web):
     r = web.get("/demo/demo-herbs")
     assert r.status_code == 200
     html = r.text
-    assert "<title>Test Herbs: your AI shop assistant (demo)</title>" in html
+    assert "<title>Test Herbs: your shop assistant (demo)</title>" in html
     assert '<meta name="robots" content="noindex, nofollow">' in html
     assert r.headers["x-robots-tag"] == "noindex, nofollow"
     assert html.count('class="q"') == 3

@@ -19,7 +19,7 @@ brand_color: "#7a1d3f"  # the site's --brand colour (src/styles.css)
 demo: false
 web: true
 domains: []  # jbnmedia.org is already in CORS_ORIGINS
-greeting: Hi! I'm JBN Media's AI assistant (not a person). Ask me about our services and prices.
+greeting: Hi! I'm JBN Media's assistant. Ask me about our services and prices.
 delivery: []
 payment_methods:
   - M-Pesa
