@@ -35,10 +35,11 @@ T: dict[str, dict[str, str]] = {
     # website chat (app/web.py)
     "web_greeting": {EN: "Hi! I'm {shop}'s assistant. Ask me about products, prices or delivery.",
                      SW: "Niaje! Mimi ni assistant wa {shop}. Niulize kuhusu products, bei ama delivery."},
-    "web_handoff": {EN: "A person from the team can help with this. Chat with them on WhatsApp: {link}",
-                    SW: "Mtu wa team atakusaidia na hii. Ongea nao kwa WhatsApp: {link}"},
-    "web_unsure_link": {EN: "You can also chat with the team on WhatsApp: {link}",
-                        SW: "Unaweza pia ongea na team kwa WhatsApp: {link}"},
+    # No links in the text: the widget shows the wa.me link as a "Continue on WhatsApp" button.
+    "web_handoff": {EN: "A person from the team can help with this. Tap Continue on WhatsApp below to chat with them.",
+                    SW: "Mtu wa team atakusaidia na hii. Bonyeza Continue on WhatsApp hapa chini uongee nao."},
+    "web_unsure_link": {EN: "You can also chat with the team: tap Continue on WhatsApp below.",
+                        SW: "Unaweza pia ongea na team: bonyeza Continue on WhatsApp hapa chini."},
     "web_handoff_prefill": {EN: "Hi {shop}, I was chatting with the assistant on your website and need a person to help.",
                             SW: "Niaje {shop}, nilikuwa nachat na assistant kwa website yenu na nahitaji mtu anisaidie."},
     "web_order_title": {EN: "Your order summary:", SW: "Summary ya order yako:"},

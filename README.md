@@ -182,6 +182,7 @@ Run the tests (Meta and Anthropic are mocked, so no keys are needed and nothing 
 ```bash
 pytest
 RUN_LIVE=1 pytest -m live    # optional: one real call to Anthropic
+pip install -r requirements-dev.txt && playwright install chromium   # optional: widget render test (skipped without it) and scripts/record_widget_demo.py
 ```
 
 Run the webhook server:

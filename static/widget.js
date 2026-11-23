@@ -125,12 +125,19 @@
       } else node.appendChild(document.createTextNode(parts[i]));
     }
   }
+  // A wa.me link is never shown as text (it spells out the phone number): it becomes the button instead.
+  var WA = /[ \t]*:?[ \t]*\b(?:https?:\/\/)?wa\.me\/[^\s<>"')]+/gi;
   function show(m) {
-    var b = el("div", "m " + (m.r === "u" ? "u" : "a"));
-    if (m.r === "u") b.textContent = m.t; else addText(b, m.t);
-    if (m.w && /^https:\/\/wa\.me\//.test(m.w)) {
+    var b = el("div", "m " + (m.r === "u" ? "u" : "a")), link = m.w, t = String(m.t);
+    if (m.r === "u") b.textContent = t;
+    else {
+      var found = t.match(WA);
+      if (found && !link) link = "https://" + found[0].replace(/^[\s:]+/, "").replace(/^https?:\/\//i, "");
+      addText(b, t.replace(WA, "").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim());
+    }
+    if (m.r !== "u" && link && /^https:\/\/wa\.me\//.test(link)) {
       b.appendChild(document.createElement("br"));
-      var w = el("a", "wa", m.l || "Continue on WhatsApp"); w.href = m.w; w.target = "_blank"; w.rel = "noopener";
+      var w = el("a", "wa", "Continue on WhatsApp"); w.href = link; w.target = "_blank"; w.rel = "noopener";
       b.appendChild(w);
     }
     msgs.insertBefore(b, typ);

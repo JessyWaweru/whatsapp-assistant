@@ -1,0 +1,2 @@
+-r requirements.txt
+playwright==1.65.2  # widget render test + scripts/record_widget_demo.py (then: playwright install chromium)

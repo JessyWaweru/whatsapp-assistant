@@ -3,7 +3,7 @@
     POST /web/chat             {shop_id, session_id, message} -> {reply, handoff, whatsapp_url, whatsapp_label}
     GET  /web/config/{shop}    name, colour and greeting for the widget
     GET  /static/widget.js     the embeddable chat bubble (static/widget.js)
-    GET  /demo/{shop}          public demo page (DEMO_MODE only, shops with demo: true; noindex)
+    GET  /demo/{shop}          public demo page (DEMO_MODE only, shops with demo: true; noindex); ?open=0 starts closed
 
 Same core as WhatsApp (app/core.py + Assistant.answer). The web never takes payments: demo shops say what
 the live version would do, live shops hand the order summary over to WhatsApp with a prefilled wa.me link.
@@ -11,6 +11,7 @@ the live version would do, live shops hand the order summary over to WhatsApp wi
 
 import html
 import logging
+import re
 import time
 from collections import deque
 from dataclasses import dataclass
@@ -32,6 +33,9 @@ log = logging.getLogger(__name__)
 WIDGET_FILE = Path(__file__).resolve().parent.parent / "static" / "widget.js"
 MAX_MESSAGE_CHARS = 1000
 NOINDEX = {"X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer"}
+WA_LABEL = "Continue on WhatsApp"
+# A wa.me link in reply text (ours or one the model wrote), with a ":" or spaces just before it.
+WA_IN_TEXT = re.compile(r"[ \t]*:?[ \t]*\b(?:https?://)?wa\.me/[^\s<>\"')]+", re.IGNORECASE)
 
 
 class RateLimiter:
@@ -91,6 +95,18 @@ def wa_link(shop: Shop, text: str) -> str | None:
     return f"https://wa.me/{digits}?text={quote(text, safe='')}" if digits else None
 
 
+def without_raw_links(reply: WebReply, shop_link: str | None) -> WebReply:
+    """Never show a raw wa.me URL (it spells out the phone number): take it out of the text and show the
+    "Continue on WhatsApp" button instead. A link the model wrote itself is replaced by the shop's own link,
+    so a made-up number never gets a button. The widget strips them too (static/widget.js)."""
+    if not WA_IN_TEXT.search(reply.reply):
+        return reply
+    text = re.sub(r"[ \t]+\n", "\n", WA_IN_TEXT.sub("", reply.reply))
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    url = reply.whatsapp_url or shop_link
+    return WebReply(text, reply.handoff, url, WA_LABEL if url else None)
+
+
 def client_ip(request: Request) -> str:
     """Render sits behind Cloudflare, which sets CF-Connecting-IP itself (a client can't fake it through
     Cloudflare). Otherwise the first X-Forwarded-For entry, then the socket address."""
@@ -136,8 +152,8 @@ class WebChat:
                 log.info("web handoff for %s: %s", shop.id, UNSURE)
                 link = wa_link(shop, t("web_handoff_prefill", lang, shop=shop.business.name))
                 if link:
-                    result = WebReply(f"{reply.text}\n\n{t('web_unsure_link', lang, link=link)}", True, link,
-                                      "Chat on WhatsApp")
+                    result = WebReply(f"{reply.text}\n\n{t('web_unsure_link', lang)}", True, link, WA_LABEL)
+        result = without_raw_links(result, wa_link(shop, t("web_handoff_prefill", lang, shop=shop.business.name)))
         store.add_message(key, "assistant", result.reply)
         return result
 
@@ -145,7 +161,7 @@ class WebChat:
         link = wa_link(shop, t("web_handoff_prefill", lang, shop=shop.business.name))
         if not link:
             return WebReply(shop.business.messages.get("fallback", lang), True)
-        return WebReply(t("web_handoff", lang, link=link), True, link, "Chat on WhatsApp")
+        return WebReply(t("web_handoff", lang), True, link, WA_LABEL)
 
     def _order(self, shop: Shop, check, lang: str) -> WebReply:
         if check.error:
@@ -166,10 +182,11 @@ class WebChat:
         link = wa_link(shop, f"{t('web_order_prefill', lang, shop=shop.business.name)}\n{summary}")
         if not link:
             return WebReply(f"{head}\n{summary}")
-        return WebReply(f"{head}\n{summary}\n\n{t('web_order_live', lang)}", False, link, "Continue on WhatsApp")
+        return WebReply(f"{head}\n{summary}\n\n{t('web_order_live', lang)}", False, link, WA_LABEL)
 
 
-def demo_page(shop: Shop) -> str:
+def demo_page(shop: Shop, start_open: bool = True) -> str:
+    """The demo page; ?open=0 starts with the chat closed (just the bubble), e.g. for recordings."""
     name = html.escape(shop.business.name)
     buttons = "\n".join(
         f'      <button type="button" class="q" data-q="{html.escape(q)}">{html.escape(q)}</button>'
@@ -214,7 +231,7 @@ def demo_page(shop: Shop) -> str:
   </div>
 </main>
 <footer>Built by <a href="https://www.jbnmedia.org" rel="noopener">JBN Media</a> · <a href="https://jbnmedia.org/privacy" rel="noopener">Privacy</a></footer>
-<script src="/static/widget.js" data-shop="{shop_attr}" data-open="true" defer></script>
+<script src="/static/widget.js" data-shop="{shop_attr}" data-open="{'true' if start_open else 'false'}" defer></script>
 <script>
   document.querySelectorAll(".q").forEach(function (b) {{
     b.addEventListener("click", function () {{ if (window.JBNChat) window.JBNChat.ask(b.dataset.q); }});
@@ -254,11 +271,11 @@ def web_router(shops: dict[str, Shop], settings: Settings) -> APIRouter:
                             headers={"Cache-Control": "public, max-age=300"})
 
     @router.get("/demo/{shop_id}")
-    def demo(shop_id: str):
+    def demo(shop_id: str, open: str = "1"):
         shop = chat.shop(shop_id)
         if not settings.demo_mode or not shop or not shop.demo:
             return Response(status_code=404, headers=NOINDEX)
-        return HTMLResponse(demo_page(shop), headers={**NOINDEX, "Cache-Control": "no-store"})
+        return HTMLResponse(demo_page(shop, start_open=open != "0"), headers={**NOINDEX, "Cache-Control": "no-store"})
 
     return router
 

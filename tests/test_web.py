@@ -121,15 +121,17 @@ def test_asking_for_a_human_returns_a_wa_me_link(web, fake_anthropic):
     r = chat(web, "I want to talk to a human please")
     body = r.json()
     assert body["handoff"] is True
-    assert "https://wa.me/254700000001?text=" in body["reply"]
     assert body["whatsapp_url"].startswith("https://wa.me/254700000001?text=")
+    assert body["whatsapp_label"] == "Continue on WhatsApp"
+    assert "wa.me" not in body["reply"] and "254700000001" not in body["reply"]  # a button, not raw text
     assert fake_anthropic.requests == []  # decided by the word list, like WhatsApp
 
 
 def test_complaint_from_the_model_hands_off(web, fake_anthropic):
     fake_anthropic.intent = {"intent": "complaint", "items": []}
     body = chat(web, "the parcel came damaged").json()
-    assert body["handoff"] is True and "wa.me/254700000001" in body["reply"]
+    assert body["handoff"] is True and body["whatsapp_url"].startswith("https://wa.me/254700000001?")
+    assert "wa.me" not in body["reply"]
 
 
 def test_unsure_answer_hands_off_with_the_answer_kept(web, fake_anthropic):
@@ -137,7 +139,17 @@ def test_unsure_answer_hands_off_with_the_answer_kept(web, fake_anthropic):
     body = chat(web, "Do you ship to Uganda?").json()
     assert body["handoff"] is True
     assert body["reply"].startswith("Good question! Let me check with the team")
-    assert "https://wa.me/254700000001" in body["reply"]
+    assert body["reply"].endswith("tap Continue on WhatsApp below.") and "wa.me" not in body["reply"]
+    assert body["whatsapp_url"].startswith("https://wa.me/254700000001?")
+
+
+def test_a_wa_me_link_written_by_the_model_becomes_the_shops_button(web, fake_anthropic):
+    fake_anthropic.reply = "We deliver there! For the exact fee, chat with us: https://wa.me/254799999999?text=Hi."
+    body = chat(web, "Do you deliver to Westlands?").json()
+    assert body["reply"] == "We deliver there! For the exact fee, chat with us"
+    assert "254799999999" not in body["reply"] and "wa.me" not in body["reply"]
+    assert body["whatsapp_url"].startswith("https://wa.me/254700000001?")  # the shop's number, not the model's
+    assert body["whatsapp_label"] == "Continue on WhatsApp"
 
 
 def test_model_failure_hands_off(web, fake_anthropic):
@@ -210,6 +222,8 @@ def test_demo_page(web):
     assert html.count('class="q"') == 3
     assert f"What is {CHAMOMILE} good for?" in html
     assert 'data-shop="demo-herbs" data-open="true"' in html
+    closed = web.get("/demo/demo-herbs?open=0").text  # for recordings: starts with just the bubble
+    assert 'data-shop="demo-herbs" data-open="false"' in closed
     assert '<a href="https://www.jbnmedia.org" rel="noopener">JBN Media</a>' in html
     assert "chats aren't saved" in html
 
