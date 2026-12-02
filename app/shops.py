@@ -11,6 +11,11 @@ and overrides only the keys given, so a demo copy never duplicates the catalogue
     domains: [https://shop.example]     # the shop's own site, allowed by CORS (live shops only)
     suggested_questions: [...]          # optional: the demo page's 3 buttons (default: from the catalogue)
     greeting: "..."                     # optional: the widget's first message (default: products/prices/delivery)
+    assistant_label: shop assistant     # optional: demo page heading, e.g. "insurance assistant"
+    demo_intro: "..."                   # optional: demo page paragraph under the heading
+    demo_note: "..."                    # optional: the widget's demo notice (default: chats aren't saved)
+    insurance: {...}                    # optional: an insurance agent with lead capture instead of orders
+                                        # (see app/insurance.py and data/shops/demo/elizabeth-insurance.yaml)
 """
 
 import logging
@@ -23,6 +28,7 @@ from pydantic import BaseModel, Field
 
 from app.assistant import Assistant
 from app.business import Business
+from app.insurance import InsuranceAgent, InsuranceConfig, LeadBook
 from app.intent import AnthropicIntentExtractor, IntentExtractor
 from app.llm import Responder
 from app.retrieval import BM25Retriever
@@ -41,6 +47,10 @@ class WebSettings(BaseModel):
     domains: list[str] = Field(default_factory=list)
     suggested_questions: list[str] = Field(default_factory=list)
     greeting: str | None = None
+    assistant_label: str = "shop assistant"
+    demo_intro: str | None = None
+    demo_note: str | None = None
+    insurance: InsuranceConfig | None = None
 
 
 @dataclass
@@ -50,6 +60,7 @@ class Shop:
     web_settings: WebSettings
     assistant: Assistant
     extractor: IntentExtractor
+    agent: InsuranceAgent | None = None  # insurance shops: lead capture instead of orders
 
     @property
     def demo(self) -> bool:
@@ -92,6 +103,9 @@ def read_shop_yaml(path: Path, _depth: int = 0) -> dict:
     return data
 
 
+INSURANCE_PROMPT = Path(__file__).resolve().parent.parent / "prompts" / "insurance.md"
+
+
 def load_shops(shops_dir: str, demo_mode: bool, store: Store, llm: Responder, prompt_file: str,
                top_k: int = 5, history_limit: int = 10, max_words: int = 80) -> dict[str, Shop]:
     """Every *.yaml in shops_dir. A bad file is logged and skipped so one typo can't take the others down."""
@@ -120,7 +134,11 @@ def load_shops(shops_dir: str, demo_mode: bool, store: Store, llm: Responder, pr
             continue
         assistant = Assistant(business, BM25Retriever(business.real_products), store, llm, prompt,
                               top_k=top_k, history_limit=history_limit, max_words=max_words)
-        shops[shop_id] = Shop(shop_id, business, web, assistant, AnthropicIntentExtractor(llm, business))
+        agent = None
+        if web.insurance:
+            agent = InsuranceAgent(shop_id, business.name, web.insurance, LeadBook(store.engine), llm,
+                                   INSURANCE_PROMPT.read_text(encoding="utf-8"), demo=web.demo, max_words=max_words)
+        shops[shop_id] = Shop(shop_id, business, web, assistant, AnthropicIntentExtractor(llm, business), agent)
         log.info("shop %s loaded (%s, %s)", shop_id, business.name,
                  "web off" if not web.web else ("demo" if web.demo else "live"))
     return shops

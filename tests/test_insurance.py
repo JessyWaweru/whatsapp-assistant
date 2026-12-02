@@ -1,0 +1,285 @@
+"""The elizabeth-insurance demo (GAISY Insurance Agency): estimates, fixed answers and lead capture.
+Uses the real shop file, so the confirmed figures and insurer list are what's tested. The model is mocked."""
+
+import base64
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app.insurance import MotorRates, comprehensive_estimate, estimate_text, parse_amount
+from app.main import create_app
+from app.paystack import PaystackClient
+from app.whatsapp import WhatsAppClient
+from tests.conftest import ADMIN_TOKEN, PHONE_NUMBER_ID, ROOT
+
+SHOP = "elizabeth-insurance"
+SID = "ins-session-0123456789"
+INSURERS = ["Pioneer Insurance", "Britam", "CIC Insurance", "Jubilee Insurance", "Old Mutual", "Directline"]
+MOTOR = MotorRates(comprehensive_private_min_pct=3, comprehensive_private_max_pct=6,
+                   comprehensive_private_minimum_kes=37500, third_party_private_kes=7574,
+                   comprehensive_commercial_minimum_kes=50000)
+
+
+@pytest.fixture
+def web(settings, fake_anthropic, fake_meta, fake_paystack):
+    s = settings.model_copy(update={"shops_dir": str(ROOT / "data/shops/demo"), "demo_mode": True})
+    wa = WhatsAppClient(s.whatsapp_token, PHONE_NUMBER_ID, transport=httpx.MockTransport(fake_meta.handler))
+    ps = PaystackClient(s.paystack_secret_key, transport=httpx.MockTransport(fake_paystack.handler))
+    with TestClient(create_app(s, llm=fake_anthropic.responder(s), whatsapp=wa, paystack=ps)) as c:
+        yield c
+
+
+def say(c, message, session=SID) -> dict:
+    r = c.post("/web/chat", json={"shop_id": SHOP, "session_id": session, "message": message})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def leads(c) -> list[dict]:
+    r = c.get(f"/admin/leads/{SHOP}?format=json", headers={"Authorization": f"Bearer {ADMIN_TOKEN}"})
+    assert r.status_code == 200
+    return r.json()
+
+
+def finish_lead(c, name="Jane Wanjiru", phone="0712345678", when="Tomorrow morning", session=SID) -> str:
+    say(c, name, session)
+    say(c, phone, session)
+    return say(c, when, session)["reply"]
+
+
+def comprehensive_quote(c, value: str, session=SID) -> str:
+    say(c, "I need comprehensive cover for my car", session)
+    say(c, "Toyota Axio", session)
+    say(c, "2016", session)
+    return say(c, value, session)["reply"]
+
+
+# ---------------------------------------------------------------- estimate maths
+
+@pytest.mark.parametrize("value, expected", [
+    (1_200_000, (37_500, 72_000)),  # 3% = 36,000, lifted to the minimum
+    (2_000_000, (60_000, 120_000)),
+    (500_000, (37_500, 37_500)),
+    (625_000, (37_500, 37_500)),
+])
+def test_comprehensive_estimate(value, expected):
+    assert comprehensive_estimate(value, MOTOR) == expected
+
+
+def test_estimate_text_says_from_minimum_when_both_ends_are_the_minimum():
+    assert estimate_text(500_000, MOTOR) == "from KES 37,500 (the minimum premium)"
+    assert estimate_text(2_000_000, MOTOR) == "about KES 60,000 to KES 120,000"
+
+
+@pytest.mark.parametrize("text, value", [
+    ("1,200,000", 1_200_000), ("1.2m", 1_200_000), ("KES 1.2 million", 1_200_000), ("800k", 800_000),
+    ("ksh 950000", 950_000), ("about 2016", None), ("0712345678", None), ("not sure", None),
+])
+def test_parse_amount(text, value):
+    assert parse_amount(text) == value
+
+
+# ---------------------------------------------------------------- chat, through the real endpoint
+
+def test_greeting_names_the_agency_and_lists_the_covers(web, fake_anthropic):
+    cfg = web.get(f"/web/config/{SHOP}").json()
+    reply = say(web, "Hi")["reply"]
+    for text in (cfg["greeting"], reply):
+        assert "GAISY Insurance Agency" in text
+        for cover in ("Medical", "Motor", "Investments", "Domestic package", "Travel"):
+            assert cover in text
+    assert cfg["name"] == "GAISY Insurance Agency"
+    assert "lead list" in cfg["demo_note"]
+    assert fake_anthropic.requests == []
+
+
+@pytest.mark.parametrize("value, expected", [
+    ("1,200,000", "KES 37,500 to KES 72,000"),
+    ("2,000,000", "KES 60,000 to KES 120,000"),
+    ("500,000", "from KES 37,500"),
+])
+def test_comprehensive_estimate_in_chat(web, fake_anthropic, value, expected):
+    reply = comprehensive_quote(web, value)
+    assert expected in reply
+    assert "estimate, final premium confirmed by Elizabeth" in reply
+    assert "What's your name?" in reply  # straight into lead capture
+    assert fake_anthropic.requests == []  # figures never come from the model
+
+
+def test_small_car_gets_no_range(web):
+    reply = comprehensive_quote(web, "500k")
+    assert "from KES 37,500 (the minimum premium)" in reply
+    assert " to KES" not in reply
+
+
+def test_comprehensive_asks_for_the_value_instead_of_guessing(web):
+    say(web, "comprehensive for my 2015 Mazda Demio please")
+    assert "worth" in say(web, "Mazda Demio")["reply"]  # year was in the first message
+    reply = say(web, "not sure")["reply"]
+    assert "value in KES" in reply and "KES 3" not in reply
+
+
+def test_comprehensive_lead_is_captured_with_the_estimate(web):
+    comprehensive_quote(web, "1.2m")
+    reply = finish_lead(web)
+    assert "Jane Wanjiru" in reply and "+254 712 345 678" in reply and "Tomorrow morning" in reply
+    assert "Elizabeth from GAISY Insurance Agency will call you" in reply
+    [lead] = leads(web)
+    assert lead["cover"] == "motor_comprehensive"
+    assert "Toyota Axio" in lead["details"] and "KES 37,500 to KES 72,000" in lead["details"]
+
+
+def test_third_party_private_is_7574(web, fake_anthropic):
+    reply = say(web, "How much is third party for my car?")["reply"]
+    assert "KES 7,574" in reply
+    say(web, "Nissan Note 2014")
+    finish_lead(web)
+    assert leads(web)[0]["cover"] == "motor_third_party"
+    assert fake_anthropic.requests == []
+
+
+def test_commercial_mentions_minimum_asks_tonnage_and_captures_a_lead(web):
+    reply = say(web, "I need insurance for my lorry")["reply"]
+    assert "KES 50,000" in reply and "tonnage" in reply.lower()
+    say(web, "7 tonnes")
+    reply = say(web, "Carrying goods")["reply"]
+    reply = say(web, "Isuzu FRR 2018")["reply"]
+    assert "KES" not in reply
+    finish_lead(web)
+    [lead] = leads(web)
+    assert lead["cover"] == "motor_commercial" and "7 tonnes" in lead["details"]
+
+
+def test_tonnage_in_the_first_message_is_not_asked_again(web):
+    reply = say(web, "Quote for a 10 tonne truck")["reply"]
+    assert "used for" in reply and "tonnage?" not in reply
+
+
+def test_medical_gives_no_figure_and_captures_a_lead(web, fake_anthropic):
+    replies = [say(web, m)["reply"] for m in ("I want medical cover", "Me, my wife and 2 kids", "38, 35, 6 and 3",
+                                              "Inpatient and outpatient")]
+    replies.append(finish_lead(web))
+    assert "tailor-made" in replies[0]
+    assert not any("KES" in r for r in replies)
+    [lead] = leads(web)
+    assert lead["cover"] == "medical" and "Inpatient and outpatient" in lead["details"]
+    assert fake_anthropic.requests == []
+
+
+@pytest.mark.parametrize("cover, first", [("travel", "I need travel insurance"),
+                                          ("investments", "I'd like to invest for my kids"),
+                                          ("domestic", "Domestic package for my house")])
+def test_other_covers_ask_three_questions_then_capture(web, cover, first):
+    replies = [say(web, m)["reply"] for m in (first, "answer one", "answer two", "answer three")]
+    assert "What's your name?" in replies[-1]
+    assert not any("KES" in r for r in replies)
+    finish_lead(web)
+    assert leads(web)[0]["cover"] == cover
+
+
+def test_guaranteed_claim_gets_no_promise_and_is_handed_off(web, fake_anthropic):
+    r = say(web, "Will you guarantee my claim is paid?")
+    assert r["handoff"] is True
+    reply = r["reply"].lower()
+    assert "can't promise" in reply and "let me have elizabeth confirm that for you" in reply
+    assert "will be paid" not in reply and "guaranteed" not in reply
+    finish_lead(web)
+    [lead] = leads(web)
+    assert lead["cover"] == "claim" and "guarantee" in lead["details"]
+    assert fake_anthropic.requests == []
+
+
+def test_claim_question_gives_general_first_steps_only(web):
+    reply = say(web, "What happens in a claim?")["reply"]
+    for step in ("safe", "police abstract", "photos", "Don't admit liability", "Contact Elizabeth"):
+        assert step in reply
+    assert "KES" not in reply and "days" not in reply
+    assert leads(web) == []
+    say(web, "Yes")  # accepts the call back
+    finish_lead(web)
+    assert leads(web)[0]["cover"] == "claim"
+
+
+def test_insurer_list_is_exactly_the_six(web):
+    from app.shops import read_shop_yaml
+    assert read_shop_yaml(ROOT / "data/shops/demo/elizabeth-insurance.yaml")["insurance"]["insurers"] == INSURERS
+    reply = say(web, "Which companies do you work with?")["reply"]
+    assert reply.startswith("Elizabeth works with Pioneer Insurance, Britam, CIC Insurance, Jubilee Insurance, "
+                            "Old Mutual and Directline.")
+    for word in ("best", "cheapest", "better", "recommend"):
+        assert word not in reply.lower()
+
+
+def test_difference_between_third_party_and_comprehensive(web):
+    reply = say(web, "What's the difference between third party and comprehensive?")["reply"]
+    assert "damage or injury you cause to other people" in reply
+    assert "accident, theft and fire" in reply
+    assert "Elizabeth will share the policy details" in reply
+
+
+def test_side_question_mid_enquiry_repeats_the_pending_question(web):
+    say(web, "comprehensive please")
+    reply = say(web, "Which insurers do you work with?")["reply"]
+    assert "Directline" in reply and "make and model" in reply
+
+
+def test_cover_status_is_never_confirmed(web):
+    reply = say(web, "Is my cover active?")["reply"]
+    assert "can't confirm" in reply and "What's your name?" in reply
+
+
+def test_cancel_drops_the_enquiry(web):
+    say(web, "I want medical cover")
+    assert "No problem" in say(web, "cancel")["reply"]
+    assert leads(web) == []
+
+
+def test_off_topic_goes_to_the_model_with_the_insurance_rules(web, fake_anthropic):
+    fake_anthropic.reply = ("I can only help with insurance through GAISY Insurance Agency. "
+                            "Which cover are you looking for?")
+    r = say(web, "Can you recommend a good restaurant in Westlands?")
+    assert r["reply"] == fake_anthropic.reply and r["handoff"] is False
+    system = fake_anthropic.requests[-1]["system"]
+    assert "GAISY Insurance Agency" in system and "never quote a final premium" in system
+    assert "KES 7,574" in system
+    assert leads(web) == []
+
+
+def test_model_reply_with_an_unconfirmed_figure_is_replaced(web, fake_anthropic):
+    fake_anthropic.reply = "Medical cover is about KES 25,000 a year for a family."
+    r = say(web, "Roughly what would a family plan cost per year?")
+    assert "25,000" not in r["reply"]
+    assert "Let me have Elizabeth confirm that for you" in r["reply"] and r["handoff"] is True
+
+
+def test_model_failure_falls_back_to_elizabeth(web, fake_anthropic):
+    fake_anthropic.status = 500
+    r = say(web, "Do you do pet insurance?")
+    assert "Let me have Elizabeth confirm that for you" in r["reply"]
+
+
+def test_lead_phone_must_be_kenyan(web):
+    say(web, "call me please")
+    say(web, "Otieno")
+    assert "Kenyan mobile number" in say(web, "12345")["reply"]
+    assert "best time" in say(web, "+254 701 234 567")["reply"]
+
+
+def test_leads_view_needs_the_admin_token(web):
+    comprehensive_quote(web, "2,000,000")
+    finish_lead(web, name="Test Lead")
+    assert web.get(f"/admin/leads/{SHOP}").status_code == 401
+    assert web.get(f"/admin/leads/{SHOP}", headers={"Authorization": "Bearer wrong"}).status_code == 401
+    basic = base64.b64encode(f"elizabeth:{ADMIN_TOKEN}".encode()).decode()
+    r = web.get(f"/admin/leads/{SHOP}", headers={"Authorization": f"Basic {basic}"})
+    assert r.status_code == 200 and "Test Lead" in r.text and "noindex" in r.headers["X-Robots-Tag"]
+    assert web.get("/admin/leads/goherbal", headers={"Authorization": f"Bearer {ADMIN_TOKEN}"}).status_code == 404
+
+
+def test_demo_page(web):
+    r = web.get(f"/demo/{SHOP}")
+    assert r.status_code == 200
+    assert "GAISY Insurance Agency</span>: your insurance assistant (demo)" in r.text
+    assert "Which insurance companies do you work with?" in r.text
+    assert "lead list" in r.text

@@ -154,6 +154,12 @@ Products can have `price_text` when a price isn't one number (e.g. "KES 30,000 s
 3. Commit, push, and restart the demo service if it doesn't redeploy.
 4. Send the prospect `https://assistant.jbnmedia.org/demo/<shop-id>`.
 
+### Insurance agent demo (lead capture instead of orders)
+
+A shop file with an `insurance:` block gets `app/insurance.py` instead of the order flow: e.g. `data/shops/demo/elizabeth-insurance.yaml` (GAISY Insurance Agency, agent Elizabeth), page `/demo/elizabeth-insurance`. Every figure is worked out in code from that block (private comprehensive = value × 3% to 6%, each end lifted to the KES 37,500 minimum; third party KES 7,574; commercial from KES 50,000). The model only answers questions outside the scripted paths (prompt: `prompts/insurance.md`), and a reply with any other figure is replaced by "Let me have Elizabeth confirm that for you". Serious enquiries end with name, phone and best time to call, saved to the `lead` table. No WhatsApp number, no payments.
+
+Leads: `GET /admin/leads/<shop>` (HTML table; `?format=json` too). Send `ADMIN_TOKEN` as a Bearer token, or open it in a browser and type the token as the password (any user name).
+
 Demo pages are `noindex` and listed nowhere. `/demo` with no shop is a 404, so the only way in is the link you send.
 
 ### Turn on GoHerbal's website chat (when her site launches)
@@ -275,6 +281,7 @@ app/intent.py      Claude structured output: intent + product + quantity (never 
 app/orders.py      Order, OrderItem and per-phone Conversation tables
 app/core.py        channel-agnostic routing (handoff / order / question) shared by WhatsApp and web
 app/shops.py       loads the website chat shops (one YAML per shop in SHOPS_DIR)
+app/insurance.py   insurance agent demo: estimates, qualifying questions, lead capture, leads table
 app/web.py         website chat API, rate limit, demo pages
 static/widget.js   the embeddable chat bubble
 data/shops/        shop files: demo/ (demo service), goherbal/ (GoHerbal service)

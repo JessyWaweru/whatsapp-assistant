@@ -1,7 +1,9 @@
 """FastAPI app: the WhatsApp webhook and the website chat. Run with: uvicorn app.main:app --port 8000"""
 
 import asyncio
+import base64
 import hmac
+import html as html_lib
 import json
 import logging
 import re
@@ -13,6 +15,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 
 from app.assistant import Assistant
 from app.business import load_business
+from app.cards import when
 from app.config import Settings, get_settings
 from app.flow import Flow
 from app.intent import AnthropicIntentExtractor, IntentExtractor
@@ -143,15 +146,39 @@ def create_app(
             background.add_task(flow.settle, data.get("reference"), data.get("amount"), data.get("currency"))
         return Response(status_code=200)  # answer Paystack fast; the work happens in the background
 
+    def admin_ok(request: Request) -> bool:
+        """ADMIN_TOKEN as a Bearer token, or as the password of HTTP Basic auth (any user name) for browsers."""
+        auth = request.headers.get("Authorization", "")
+        token = ""
+        if auth.lower().startswith("bearer "):
+            token = auth[7:].strip()
+        elif auth.lower().startswith("basic "):
+            with suppress(ValueError, UnicodeDecodeError):
+                token = base64.b64decode(auth[6:].strip()).decode().partition(":")[2]
+        return bool(settings.admin_token) and hmac.compare_digest(token.encode(), settings.admin_token.encode())
+
     @app.post("/admin/resume/{phone}")
     def admin_resume(phone: str, request: Request):
-        auth = request.headers.get("Authorization", "")
-        token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
-        if not settings.admin_token or not hmac.compare_digest(token.encode(), settings.admin_token.encode()):
+        if not admin_ok(request):
             return Response(status_code=401)
         phone = re.sub(r"\D", "", phone)
         was_handoff = flow.resume(phone)
         return JSONResponse({"ok": True, "phone": phone, "was_in_handoff": was_handoff})
+
+    @app.get("/admin/leads/{shop_id}")
+    def admin_leads(shop_id: str, request: Request, format: str = "html"):
+        """Leads captured by an insurance shop (e.g. the elizabeth-insurance demo). Newest first."""
+        if not admin_ok(request):
+            return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="leads"', **receipt_headers})
+        shop = shops.get(shop_id)
+        if not shop or not shop.agent:
+            return Response(status_code=404, headers=receipt_headers)
+        leads = shop.agent.leads.captured(shop_id)
+        if format == "json":
+            return JSONResponse([{"id": x.id, "created_at": when(x.created_at), "name": x.name, "phone": x.phone,
+                                  "cover": x.cover, "details": x.summary, "best_time": x.best_time} for x in leads],
+                                headers=receipt_headers)
+        return HTMLResponse(leads_html(shop.business.name, leads), headers=receipt_headers)
 
     receipt_headers = {"X-Robots-Tag": "noindex, nofollow", "Cache-Control": "no-store",
                        "Referrer-Policy": "no-referrer"}
@@ -191,6 +218,26 @@ def create_app(
         return {"ok": True, "business": assistant.business.name}
 
     return app
+
+
+def leads_html(shop_name: str, leads: list) -> str:
+    from app.insurance import COVER_LABELS
+
+    e = html_lib.escape
+    rows = "".join(
+        f"<tr><td>{x.id}</td><td>{e(when(x.created_at))}</td><td>{e(x.name or '')}</td>"
+        f"<td>{e(x.phone or '')}</td><td>{e(COVER_LABELS.get(x.cover, x.cover))}</td><td>{e(x.summary or '')}</td>"
+        f"<td>{e(x.best_time or '')}</td></tr>" for x in leads
+    ) or '<tr><td colspan="7">No leads yet.</td></tr>'
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow">
+<title>Leads: {e(shop_name)}</title>
+<style>body{{font-family:system-ui,sans-serif;margin:24px 16px;color:#1c1c1c;background:#fff}}
+table{{border-collapse:collapse;width:100%;font-size:.92rem}}th,td{{border-bottom:1px solid #ddd;padding:8px;
+text-align:left;vertical-align:top}}th{{background:#f3f3f3}}.wrap{{overflow-x:auto}}</style></head><body>
+<h1>Leads: {e(shop_name)}</h1><p>{len(leads)} captured, newest first. Demo data stays in this server's database.</p>
+<div class="wrap"><table><tr><th>#</th><th>When</th><th>Name</th><th>Phone</th><th>Cover</th><th>Details</th>
+<th>Best time</th></tr>{rows}</table></div></body></html>"""
 
 
 def __getattr__(name: str):

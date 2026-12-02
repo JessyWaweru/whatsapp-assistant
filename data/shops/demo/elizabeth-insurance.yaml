@@ -1,0 +1,36 @@
+# DEMO for a prospect: Elizabeth, an insurance agent (GAISY Insurance Agency). Confirmed by Elizabeth 2026-12-02.
+# Page: /demo/elizabeth-insurance (noindex, not listed anywhere). Lead capture instead of a checkout:
+# no payments, no WhatsApp number, leads go only to this deployment's own database (GET /admin/leads/<shop>).
+# The `insurance:` block holds the ONLY figures the assistant may use (app/insurance.py). Don't add any that
+# Elizabeth hasn't confirmed.
+name: GAISY Insurance Agency  # display name, used in the greeting and handoff messages
+description: Insurance agency run by Elizabeth. Arranges Medical, Motor, Investments, Domestic package and
+  Travel cover with Pioneer Insurance, Britam, CIC Insurance, Jubilee Insurance, Old Mutual and Directline.
+location: null
+hours: null
+handoff_phone: null  # no WhatsApp handoff in the demo; Elizabeth calls captured leads back
+brand_color: "#1d4e89"
+demo: true
+web: true
+assistant_label: insurance assistant
+demo_intro: Ask about cover the way a client would, e.g. a motor quote, the difference between third party and
+  comprehensive, or what to do after an accident. Serious enquiries end with a call-back request for Elizabeth.
+  This is a demo, so no cover is arranged and nothing is sent anywhere. Details you type are saved only to the
+  demo's own lead list, so please use made-up ones.
+demo_note: "This is a demo. Nothing is sent anywhere; call-back details are saved only to the demo's own lead list."
+suggested_questions:
+  - How much is comprehensive cover for my car?
+  - What's the difference between third party and comprehensive?
+  - Which insurance companies do you work with?
+
+insurance:
+  agent_name: Elizabeth
+  covers: [Medical, Motor, Investments, Domestic package, Travel]
+  insurers: [Pioneer Insurance, Britam, CIC Insurance, Jubilee Insurance, Old Mutual, Directline]
+  motor:
+    comprehensive_private_min_pct: 3   # of the car's value, depending on the value
+    comprehensive_private_max_pct: 6
+    comprehensive_private_minimum_kes: 37500
+    third_party_private_kes: 7574
+    comprehensive_commercial_minimum_kes: 50000  # exact premium depends on tonnage
+  # Medical, investments, domestic package and travel: tailor-made, no figures. Always qualify + capture a lead.

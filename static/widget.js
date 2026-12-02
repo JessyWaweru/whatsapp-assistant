@@ -227,7 +227,7 @@
     }).then(function (cfg) {
       if (cfg.demo) {
         keep = false; sid = newId(); history = []; store(logKey, []);
-        msgs.insertBefore(el("div", "st on", "This is a demo. Chats aren't saved: they're deleted when you leave or reload the page."), msgs.firstChild);
+        msgs.insertBefore(el("div", "st on", cfg.demo_note || "This is a demo. Chats aren't saved: they're deleted when you leave or reload the page."), msgs.firstChild);
       }
       paint(cfg.name || preName, cfg.color || preColor);
       if (!eager) mount();

@@ -138,6 +138,10 @@ class WebChat:
         lang = self._language(text, history)
         store.add_message(key, "user", text)
         history.append({"role": "user", "content": text})
+        if shop.agent:  # insurance: lead capture, no orders and no WhatsApp handoff
+            r = shop.agent.handle(key, text, history)
+            store.add_message(key, "assistant", r.text)
+            return WebReply(r.text, handoff=r.lead_started)
 
         decision = decide(text, history, shop.extractor, shop.business, self.settings.max_qty_per_item, lang)
         lang = decision.language or lang
@@ -194,6 +198,11 @@ def demo_page(shop: Shop, start_open: bool = True) -> str:
     )
     color = shop.color  # validated #rrggbb
     shop_attr = html.escape(shop.id)
+    label = html.escape(shop.web_settings.assistant_label)
+    intro = html.escape(shop.web_settings.demo_intro) if shop.web_settings.demo_intro else (
+        f"Ask about products, prices and delivery, the way a customer would. It answers only from\n"
+        f"  {name}'s own catalogue. This is a demo: no payments are taken, and chats aren't saved\n"
+        f"  (they're deleted when you leave or reload the page).")
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -201,7 +210,7 @@ def demo_page(shop: Shop, start_open: bool = True) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="data:,">
-<title>{name}: your shop assistant (demo)</title>
+<title>{name}: your {label} (demo)</title>
 <style>
   :root {{ --brand: {color}; }}
   * {{ box-sizing: border-box; }}
@@ -222,10 +231,8 @@ def demo_page(shop: Shop, start_open: bool = True) -> str:
 </head>
 <body>
 <main>
-  <h1><span>{name}</span>: your shop assistant (demo)</h1>
-  <p>Ask about products, prices and delivery, the way a customer would. It answers only from
-  {name}'s own catalogue. This is a demo: no payments are taken, and chats aren't saved
-  (they're deleted when you leave or reload the page).</p>
+  <h1><span>{name}</span>: your {label} (demo)</h1>
+  <p>{intro}</p>
   <div class="qs">
 {buttons}
   </div>
@@ -262,8 +269,10 @@ def web_router(shops: dict[str, Shop], settings: Settings) -> APIRouter:
         shop = chat.shop(shop_id)
         if not shop:
             return JSONResponse({"detail": "unknown shop"}, status_code=404)
+        greeting = shop.web_settings.greeting or (shop.agent.greeting() if shop.agent else
+                                                  t("web_greeting", "en", shop=shop.business.name))
         return {"shop_id": shop.id, "name": shop.business.name, "color": shop.color, "demo": shop.demo,
-                "greeting": shop.web_settings.greeting or t("web_greeting", "en", shop=shop.business.name)}
+                "greeting": greeting, "demo_note": shop.web_settings.demo_note}
 
     @router.get("/static/widget.js")
     def widget_js():
