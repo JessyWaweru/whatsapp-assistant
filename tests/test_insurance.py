@@ -283,3 +283,112 @@ def test_demo_page(web):
     assert "GAISY Insurance Agency</span>: your insurance assistant (demo)" in r.text
     assert "Which insurance companies do you work with?" in r.text
     assert "lead list" in r.text
+
+
+# ---------------------------------------------------------------- questions mid-flow, and ages (phone test bugs)
+
+def medical_to_phone(c, ages=("12,13,16 and my wife", "41")) -> None:
+    say(c, "I want medical cover")
+    say(c, "Family of 4")
+    for a in ages:
+        say(c, a)
+    say(c, "Both")
+    assert "What number should Elizabeth call you on?" in say(c, "Jessy")["reply"]
+
+
+def test_repro_cost_question_while_asked_for_phone(web, fake_anthropic):
+    medical_to_phone(web)
+    reply = say(web, "Wait how much will it cost")["reply"]
+    assert "Medical cover is tailor-made, so the cost depends on who's covered, their ages and the benefits" in reply
+    assert "Kenyan mobile number" not in reply
+    assert not any(ch.isdigit() for ch in reply)  # no figure at all
+    assert reply.endswith("What number should Elizabeth call you on?")
+    assert "When is the best time" in say(web, "0712 345 678")["reply"]
+    finish = say(web, "Evening")["reply"]
+    assert "Jessy" in finish and "+254 712 345 678" in finish
+    [lead] = leads(web)
+    assert lead["cover"] == "medical" and "Ages: 12,13,16 and my wife (wife: 41)" in lead["details"]
+    assert fake_anthropic.requests == []  # the cost answer never comes from the model
+
+
+def test_short_phone_still_gets_the_format_hint(web):
+    medical_to_phone(web)
+    assert "Please send a Kenyan mobile number" in say(web, "0712")["reply"]
+
+
+def test_motor_question_at_the_value_step_is_answered_then_value_reasked(web):
+    say(web, "comprehensive cover please")
+    say(web, "Toyota Axio")
+    say(web, "2016")
+    reply = say(web, "Do you cover theft?")["reply"]
+    assert "theft and fire" in reply and "Please send" not in reply
+    assert reply.endswith("And roughly what's the car worth today, in KES? e.g. 1,200,000")
+    assert "KES 37,500 to KES 72,000" in say(web, "1.2m")["reply"]
+
+
+def test_cost_question_at_the_value_step_uses_confirmed_rates_only(web):
+    say(web, "comprehensive cover please")
+    say(web, "Toyota Axio")
+    say(web, "2016")
+    reply = say(web, "How much would it be?")["reply"]
+    assert "3% to 6%" in reply and "KES 37,500" in reply and "worth today" in reply
+
+
+def test_name_step_question_is_not_taken_as_a_name(web):
+    say(web, "call me please")
+    reply = say(web, "Which insurers do you work with?")["reply"]
+    assert "Directline" in reply and reply.endswith("What's your name?")
+
+
+def test_model_answer_mid_medical_flow_never_has_a_figure(web, fake_anthropic):
+    fake_anthropic.reply = "Yes, maternity is covered after a 12 month waiting period."
+    say(web, "I want medical cover")
+    reply = say(web, "Does it include maternity?")["reply"]
+    assert "12" not in reply and "Let me have Elizabeth confirm that for you" in reply
+    assert reply.endswith("Who should the cover include: just you, or your family too?")
+
+
+def test_family_of_4_with_3_ages_asks_only_for_the_missing_one(web):
+    say(web, "I want medical cover")
+    say(web, "Family of 4")
+    assert say(web, "12,13,16 and my wife")["reply"] == "Thanks! And how old is your wife?"
+    assert "Inpatient only" in say(web, "41")["reply"]
+
+
+@pytest.mark.parametrize("ages", ["12, 13, 16, 41", "kids 12 13 16, wife 41"])
+def test_family_of_4_with_4_ages_moves_on(web, ages):
+    say(web, "I want medical cover")
+    say(web, "Family of 4")
+    assert "Inpatient only" in say(web, ages)["reply"]
+
+
+def test_unnamed_missing_age_asks_for_the_rest_once_then_skip_is_fine(web):
+    say(web, "I want medical cover")
+    say(web, "Family of 4")
+    reply = say(web, "12, 13")["reply"]
+    assert "2 of 4 ages" in reply and "other 2 ages" in reply and "Include your own" in reply
+    assert "Inpatient only" in say(web, "skip")["reply"]  # asked once, then moves on
+    say(web, "Inpatient only")
+    finish_lead(web)
+    assert "ages to confirm on call" in leads(web)[0]["details"]
+
+
+def test_just_me_with_one_age(web):
+    say(web, "I want medical cover")
+    say(web, "Just me")
+    assert "Inpatient only" in say(web, "me 44")["reply"]
+
+
+def test_out_of_range_age_is_reasked(web):
+    say(web, "I want medical cover")
+    say(web, "Family of 2")
+    assert "between 0 and 100" in say(web, "40, 140")["reply"]
+    assert "Inpatient only" in say(web, "40, 14")["reply"]
+
+
+def test_counts_that_dont_add_up_are_confirmed_once(web):
+    say(web, "I want medical cover")
+    reply = say(web, "Family of 4: me, my wife and 4 kids")["reply"]
+    assert reply == "Just to confirm, is that 6 people in total including you?"
+    assert "ages" in say(web, "Yes")["reply"]
+    assert "Thanks! I have 4 of 6 ages" in say(web, "40, 38, 10, 8")["reply"]
