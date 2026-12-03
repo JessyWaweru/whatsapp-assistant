@@ -14,6 +14,10 @@ and overrides only the keys given, so a demo copy never duplicates the catalogue
     assistant_label: shop assistant     # optional: demo page heading, e.g. "insurance assistant"
     demo_intro: "..."                   # optional: demo page paragraph under the heading
     demo_note: "..."                    # optional: the widget's demo notice (default: chats aren't saved)
+    logo: /static/<folder>/<file>.png   # optional: logo in the chat header and on the demo page (white background)
+    logo_alt: "..."                     # alt text for the logo (default: the shop name)
+    tagline: "..."                      # optional: small line under the logo
+    accent_color: "#rrggbb"             # optional: second brand colour (tagline, header rule)
     insurance: {...}                    # optional: an insurance agent with lead capture instead of orders
                                         # (see app/insurance.py and data/shops/demo/elizabeth-insurance.yaml)
 """
@@ -28,7 +32,7 @@ from pydantic import BaseModel, Field
 
 from app.assistant import Assistant
 from app.business import Business
-from app.insurance import InsuranceAgent, InsuranceConfig, LeadBook
+from app.insurance import STATIC_PATH, InsuranceAgent, InsuranceConfig, LeadBook
 from app.intent import AnthropicIntentExtractor, IntentExtractor
 from app.llm import Responder
 from app.retrieval import BM25Retriever
@@ -50,6 +54,10 @@ class WebSettings(BaseModel):
     assistant_label: str = "shop assistant"
     demo_intro: str | None = None
     demo_note: str | None = None
+    logo: str | None = Field(default=None, pattern=rf"^{STATIC_PATH}$")
+    logo_alt: str | None = None
+    tagline: str | None = Field(default=None, max_length=80)
+    accent_color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
     insurance: InsuranceConfig | None = None
 
 

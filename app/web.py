@@ -1,8 +1,9 @@
 """The website channel: chat widget API, widget script and per-shop demo pages.
 
     POST /web/chat             {shop_id, session_id, message} -> {reply, handoff, whatsapp_url, whatsapp_label}
-    GET  /web/config/{shop}    name, colour and greeting for the widget
+    GET  /web/config/{shop}    name, colour and greeting for the widget (+ logo, tagline, accent if the shop has them)
     GET  /static/widget.js     the embeddable chat bubble (static/widget.js)
+    GET  /static/{dir}/{file}  shop images (logos, business cards) from static/<dir>/: png, jpg, webp only
     GET  /demo/{shop}          public demo page (DEMO_MODE only, shops with demo: true; noindex); ?open=0 starts closed
 
 Same core as WhatsApp (app/core.py + Assistant.answer). The web never takes payments: demo shops say what
@@ -30,7 +31,9 @@ from app.texts import guess_language, t
 
 log = logging.getLogger(__name__)
 
-WIDGET_FILE = Path(__file__).resolve().parent.parent / "static" / "widget.js"
+STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+WIDGET_FILE = STATIC_DIR / "widget.js"
+IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp"}
 MAX_MESSAGE_CHARS = 1000
 NOINDEX = {"X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer"}
 WA_LABEL = "Continue on WhatsApp"
@@ -84,10 +87,15 @@ class WebReply:
     handoff: bool = False
     whatsapp_url: str | None = None
     whatsapp_label: str | None = None
+    image: str | None = None  # a /static/... picture shown with the reply (e.g. a business card)
+    image_alt: str | None = None
 
     def as_json(self) -> dict:
-        return {"reply": self.reply, "handoff": self.handoff,
-                "whatsapp_url": self.whatsapp_url, "whatsapp_label": self.whatsapp_label}
+        out = {"reply": self.reply, "handoff": self.handoff,
+               "whatsapp_url": self.whatsapp_url, "whatsapp_label": self.whatsapp_label}
+        if self.image:
+            out["image"], out["image_alt"] = self.image, self.image_alt or ""
+        return out
 
 
 def wa_link(shop: Shop, text: str) -> str | None:
@@ -141,7 +149,7 @@ class WebChat:
         if shop.agent:  # insurance: lead capture, no orders and no WhatsApp handoff
             r = shop.agent.handle(key, text, history)
             store.add_message(key, "assistant", r.text)
-            return WebReply(r.text, handoff=r.lead_started)
+            return WebReply(r.text, handoff=r.lead_started, image=r.image, image_alt=r.image_alt)
 
         decision = decide(text, history, shop.extractor, shop.business, self.settings.max_qty_per_item, lang)
         lang = decision.language or lang
@@ -203,6 +211,21 @@ def demo_page(shop: Shop, start_open: bool = True) -> str:
         f"Ask about products, prices and delivery, the way a customer would. It answers only from\n"
         f"  {name}'s own catalogue. This is a demo: no payments are taken, and chats aren't saved\n"
         f"  (they're deleted when you leave or reload the page).")
+    brand, brand_css = "", ""
+    ws = shop.web_settings
+    if ws.logo:  # only shops with their own branding; other demo pages stay exactly as they were
+        accent = ws.accent_color or color  # (the tagline goes in the chat header; the big logo already shows it)
+        brand = (f'<header class="brand">\n  <img src="{html.escape(ws.logo)}" '
+                 f'alt="{html.escape(ws.logo_alt or shop.business.name)}" width="300" height="137">\n'
+                 '</header>\n  ')
+        brand_css = f"""
+  :root {{ --accent: {accent}; }}
+  body {{ background: #f4f6fb; }}
+  .brand {{ text-align: center; margin: -24px 0 28px; padding: 18px 16px; background: #fff;
+            border-radius: 16px; border-bottom: 4px solid var(--accent); box-shadow: 0 2px 12px rgba(27,42,138,.08); }}
+  .brand img {{ display: block; width: min(300px, 80%); height: auto; margin: 0 auto; }}
+  .q {{ border-color: #d6dbee; }}
+  .q:hover, .q:focus-visible {{ border-color: var(--brand); box-shadow: inset 4px 0 0 var(--accent); }}"""
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -226,12 +249,12 @@ def demo_page(shop: Shop, start_open: bool = True) -> str:
   .q:hover, .q:focus-visible {{ border-color: var(--brand); outline: none; }}
   @media (min-width: 900px) {{ main, footer {{ margin-right: 410px; }} main {{ margin-left: auto; }} }}
   footer {{ text-align: center; padding: 20px 16px; font-size: .9rem; color: #666; }}
-  footer a {{ color: inherit; }}
+  footer a {{ color: inherit; }}{brand_css}
 </style>
 </head>
 <body>
 <main>
-  <h1><span>{name}</span>: your {label} (demo)</h1>
+  {brand}<h1><span>{name}</span>: your {label} (demo)</h1>
   <p>{intro}</p>
   <div class="qs">
 {buttons}
@@ -271,13 +294,27 @@ def web_router(shops: dict[str, Shop], settings: Settings) -> APIRouter:
             return JSONResponse({"detail": "unknown shop"}, status_code=404)
         greeting = shop.web_settings.greeting or (shop.agent.greeting() if shop.agent else
                                                   t("web_greeting", "en", shop=shop.business.name))
-        return {"shop_id": shop.id, "name": shop.business.name, "color": shop.color, "demo": shop.demo,
-                "greeting": greeting, "demo_note": shop.web_settings.demo_note}
+        cfg = {"shop_id": shop.id, "name": shop.business.name, "color": shop.color, "demo": shop.demo,
+               "greeting": greeting, "demo_note": shop.web_settings.demo_note}
+        ws = shop.web_settings
+        if ws.logo:  # branding only for shops that set it; everyone else's config is unchanged
+            cfg.update(logo=ws.logo, logo_alt=ws.logo_alt or shop.business.name, tagline=ws.tagline,
+                       accent=ws.accent_color)
+        return cfg
 
     @router.get("/static/widget.js")
     def widget_js():
         return FileResponse(WIDGET_FILE, media_type="text/javascript",
                             headers={"Cache-Control": "public, max-age=300"})
+
+    @router.get("/static/{folder}/{filename}")
+    def static_image(folder: str, filename: str):
+        ext = filename.rsplit(".", 1)[-1].lower()
+        path = (STATIC_DIR / folder / filename).resolve()
+        if (not re.fullmatch(r"[a-z0-9_-]+", folder) or not re.fullmatch(r"[a-z0-9_-]+\.[a-z]+", filename)
+                or ext not in IMAGE_TYPES or path.parent != (STATIC_DIR / folder).resolve() or not path.is_file()):
+            return Response(status_code=404)
+        return FileResponse(path, media_type=IMAGE_TYPES[ext], headers={"Cache-Control": "public, max-age=86400"})
 
     @router.get("/demo/{shop_id}")
     def demo(shop_id: str, open: str = "1"):

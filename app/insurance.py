@@ -39,11 +39,30 @@ class MotorRates(BaseModel):
     comprehensive_commercial_minimum_kes: int
 
 
+class InsuranceProduct(BaseModel):
+    name: str  # "Motor insurance", "Investment plans"
+    detail: str = ""  # "comprehensive and third party"
+
+
+STATIC_PATH = r"/static/[a-z0-9_-]+/[a-z0-9_-]+\.(?:png|jpe?g|webp)"
+
+
+class ContactCard(BaseModel):
+    """The agent's own contact details: the ONLY ones the assistant ever gives out."""
+    name: str
+    title: str = ""
+    phone: str
+    email: str
+    card_image: str | None = PField(default=None, pattern=rf"^{STATIC_PATH}$")
+    card_alt: str = "Business card"
+
+
 class InsuranceConfig(BaseModel):
     agent_name: str
-    covers: list[str]
+    products: list[InsuranceProduct]
     insurers: list[str]
     motor: MotorRates
+    contact: ContactCard | None = None
 
     def allowed_figures(self) -> set[float]:
         """The only numbers the model may write (KES amounts and percentages)."""
@@ -145,15 +164,55 @@ def detect_cover(text: str) -> str | None:
         return "motor"
     if _has(text, "medical", "health", "hospital", "inpatient", "outpatient", "maternity", "dental"):
         return "medical"
+    if _has(text, "life insurance", "life cover", "life assurance", "life policy", "whole life", "term life",
+            "last expense", "funeral cover", "funeral insurance", "bima ya maisha"):
+        return "life"
     if _has(text, "travel", "trip", "abroad", "holiday", "schengen", "visa"):
         return "travel"
     if _has(text, "investment", "investments", "invest", "investing", "savings", "saving", "education policy",
             "retirement", "pension"):
         return "investments"
-    if _has(text, "domestic", "household", "contents", "home insurance", "home cover", "house insurance",
-            "house cover", "my house", "my home", "building insurance"):
-        return "domestic"
+    if _has(text, "business insurance", "business cover", "my business", "our business", "my shop", "our shop",
+            "shop insurance", "company insurance", "office insurance", "sme", "stock cover", "wiba",
+            "work injury", "employees", "staff cover", "fidelity", "bima ya biashara"):
+        return "business"
+    if _has(text, "general insurance", "property", "assets", "liability", "public liability", "domestic",
+            "household", "contents", "home insurance", "home cover", "house insurance", "house cover", "my house",
+            "my home", "building insurance", "equipment"):
+        return "general_insurance"
     return None
+
+
+RATED_COVERS = ("motor", "motor_comprehensive", "motor_third_party", "motor_commercial")
+
+
+_CONTACT_PHRASES = (
+    "contact", "contacts", "contact details", "contact info", "your number", "her number", "phone number",
+    "mobile number", "whatsapp number", "your phone", "her phone", "your whatsapp", "her whatsapp", "email",
+    "e mail", "email address", "reach you", "reach her", "get in touch", "business card", "your card", "her card",
+    "call you", "call her", "can i call", "how do i call", "where can i find you",
+    # Swahili / Sheng
+    "namba yako", "namba yake", "namba ya simu", "nambari yako", "nambari yake", "nambari ya simu", "nipe namba",
+    "tuma namba", "number yako", "number yake", "simu yako", "simu yake", "mawasiliano", "nitakupata",
+    "nitampata", "unapatikana", "anapatikana", "kadi yako", "kadi yake", "barua pepe", "nikupigie", "nimpigie",
+)
+_NOT_CONTACT = ("contact me", "contacts me", "call me", "my number", "my phone", "my email", "my contact", "my contacts",
+                "namba yangu", "nambari yangu", "nipigie")
+
+
+def asks_contact(text: str, agent_name: str = "") -> bool:
+    """Someone asking how to reach the agent: her number, email, contacts or business card. A message that has a
+    phone number in it is an answer (theirs), not a question about hers."""
+    if re.search(r"\+?\d[\d\s-]{8,14}\d", text) or _has(text, *_NOT_CONTACT):
+        return False
+    agent = " ".join(re.findall(r"[a-z0-9]+", agent_name.lower()))
+    own = ()
+    if agent:
+        own = tuple(p.format(a=agent) for p in (
+            "reach {a}", "contact {a}", "call {a}", "{a} s number", "{a} number", "{a} s contact", "{a} contact",
+            "{a} s email", "{a} email", "{a} s card", "{a} card", "{a} s phone", "{a} phone", "namba ya {a}",
+            "nambari ya {a}", "simu ya {a}", "kumpata {a}", "nitampata {a}"))
+    return _has(text, *_CONTACT_PHRASES, *own)
 
 
 def asks_insurers(text: str) -> bool:
@@ -341,10 +400,23 @@ QUESTIONS: dict[str, list[tuple[str, str, str]]] = {
         ("amount", "Roughly how much would you like to put in, and how often?", "Contribution"),
         ("years", "For how many years?", "Period"),
     ],
-    "domestic": [
-        ("what", "What would you like to cover: the building, the contents, or both?", "Cover for"),
-        ("where", "Where is the home? Town and area is enough.", "Location"),
-        ("worth", "Roughly what are the contents (and building, if included) worth?", "Approx. value"),
+    "general_insurance": [
+        ("what", "What would you like to cover? e.g. your home or its contents, a building, equipment, or "
+                 "liability to others", "Cover for"),
+        ("where", "Where is it? Town and area is enough.", "Location"),
+        ("worth", "Roughly what is it worth? (Say skip if it's liability cover.)", "Approx. value"),
+    ],
+    "life": [
+        ("who", "Who would the cover be for: just you, or your family too?", "Who's covered"),
+        ("age", "How old are you?", "Age"),
+        ("goal", "What would you like it to do? e.g. support your family, pay off a loan, last expense",
+         "Purpose"),
+    ],
+    "business": [
+        ("business", "What kind of business is it? e.g. retail shop, salon, restaurant, office", "Business"),
+        ("where", "Where is it? Town and area is enough.", "Location"),
+        ("what", "What would you like to cover? e.g. stock, equipment, premises, staff (WIBA), liability",
+         "Cover for"),
     ],
 }
 
@@ -353,10 +425,13 @@ COVER_LABELS = {
     "motor_comprehensive": "Motor comprehensive (private)",
     "motor_third_party": "Motor third party (private)",
     "motor_commercial": "Motor (commercial)",
-    "medical": "Medical",
+    "medical": "Health (medical)",
+    "life": "Life",
     "travel": "Travel",
-    "investments": "Investments",
-    "domestic": "Domestic package",
+    "investments": "Investment plans",
+    "general_insurance": "General (property, assets, liability)",
+    "business": "Business",
+    "domestic": "Domestic package",  # older leads
     "claim": "Claim help",
     "policy_check": "Policy question",
     "general": "General enquiry",
@@ -364,12 +439,25 @@ COVER_LABELS = {
 
 LEAD_STEPS = ("name", "phone", "best_time")
 
+# Covers with no set rates: the intro says so, and no figure is ever shown for them.
+UNRATED_INTROS = {
+    "general_insurance": "General insurance covers property, assets and liability. It's tailor-made, so {agent} "
+                         "will prepare a quote for you. A few quick questions first.",
+    "life": "Life cover is tailor-made, so {agent} will prepare a quote for you. A few quick questions first.",
+    "travel": "Happy to help with travel cover. {agent} will prepare a quote; a few quick questions first.",
+    "investments": "{agent} will take you through the investment plans. A few quick questions first.",
+    "business": "Happy to help with business insurance. It's tailor-made, so {agent} will prepare a quote for "
+                "you. A few quick questions first.",
+}
+
 
 @dataclass
 class AgentReply:
     text: str
     lead_started: bool = False  # this reply hands the enquiry to the agent (now collecting contact details)
     lead: Lead | None = None  # set once a lead is captured
+    image: str | None = None  # a picture shown above the text (website chat), e.g. the business card
+    image_alt: str | None = None
 
 
 class InsuranceAgent:
@@ -385,10 +473,36 @@ class InsuranceAgent:
     def agent(self) -> str:
         return self.cfg.agent_name
 
+    def products_text(self) -> str:
+        """"Motor, General, Health, Life, Travel and Business insurance, and Investment plans"."""
+        names = [p.name for p in self.cfg.products]
+        short = [n.removesuffix(" insurance") for n in names if n.lower().endswith(" insurance")]
+        other = [n for n in names if not n.lower().endswith(" insurance")]
+        parts = []
+        if short:
+            parts.append((", ".join(short[:-1]) + " and " if len(short) > 1 else "") + f"{short[-1]} insurance")
+        parts += other
+        return ", ".join(parts[:-1]) + f", and {parts[-1]}" if len(parts) > 1 else parts[0]
+
     def greeting(self) -> str:
-        covers = ", ".join(self.cfg.covers[:-1]) + f" and {self.cfg.covers[-1]}"
-        return (f"Hi, welcome to {self.shop_name} 👋 I'm {self.agent}'s assistant. We arrange {covers} cover. "
-                "What are you looking for today?")
+        return (f"Hi, welcome to {self.shop_name} 👋 I'm {self.agent}'s assistant. We arrange "
+                f"{self.products_text()}. What are you looking for today?")
+
+    # ---- the agent's contact details (only ever from the config)
+
+    def contact_text(self) -> str:
+        c = self.cfg.contact
+        who = ", ".join(x for x in (c.name, c.title, self.shop_name) if x)
+        return f"{who}\nWhatsApp/Call: {c.phone}\nEmail: {c.email}"
+
+    def contact_reply(self, follow_up: str = "") -> AgentReply:
+        c = self.cfg.contact
+        if not c:
+            return AgentReply(f"{self.agent} will call you back. {follow_up}".strip())
+        text = f"Here's how to reach {self.agent}:\n{self.contact_text()}"
+        if follow_up:
+            text += f"\n\n{follow_up}"
+        return AgentReply(text, image=c.card_image, image_alt=c.card_alt if c.card_image else None)
 
     def insurers_fact(self) -> str:
         names = ", ".join(self.cfg.insurers[:-1]) + f" and {self.cfg.insurers[-1]}"
@@ -427,6 +541,13 @@ class InsuranceAgent:
                known_phone: str | None = None) -> AgentReply:
         """One customer message -> one reply. `known_phone` is the WhatsApp number when there is one."""
         lead = self.leads.open_lead(conversation)
+        if asks_contact(text, self.agent) and self.cfg.contact:
+            if lead and lead.step == "offer":  # the call-back offer simply lapses
+                lead.status = "cancelled"
+                self.leads.save(lead)
+                lead = None
+            follow_up = self._question(lead, known_phone) if lead else "Or tell me which cover you need and I'll help."
+            return self.contact_reply(follow_up)
         if lead and _has(text, *CANCEL_PHRASES):
             lead.status = "cancelled"
             self.leads.save(lead)
@@ -474,6 +595,11 @@ class InsuranceAgent:
         if lead.cover == "medical":
             return ("Medical cover is tailor-made, so the cost depends on who's covered, their ages and the benefits "
                     f"you choose. {self.agent} will prepare an exact quote for you on the call.")
+        if lead.cover in UNRATED_INTROS:
+            label = {"general_insurance": "General insurance", "life": "Life cover", "travel": "Travel cover",
+                     "investments": "An investment plan", "business": "Business insurance"}[lead.cover]
+            return (f"{label} is tailor-made, so the cost depends on your details. {self.agent} will prepare "
+                    "an exact quote for you on the call.")
         if lead.cover == "motor_comprehensive":
             if data.get("value"):
                 return (f"For a car valued at {kes(data['value'])}, comprehensive comes to "
@@ -505,8 +631,8 @@ class InsuranceAgent:
         if asks_cost(text):
             return self.cost_text(lead)
         reply = self._model_text(lead.conversation, text, history)
-        if lead.cover == "medical" and re.search(r"\d", reply):
-            return self.unsure_text()  # never a medical figure, whatever it is
+        if lead.cover not in RATED_COVERS and re.search(r"\d", reply):
+            return self.unsure_text()  # never a figure for a cover without set rates, whatever it is
         return reply
 
     def _aside(self, lead: Lead, text: str, history: list[dict], known_phone: str | None) -> AgentReply:
@@ -531,11 +657,8 @@ class InsuranceAgent:
                                  f"{kes(self.cfg.motor.comprehensive_commercial_minimum_kes)}; {self.agent} will "
                                  "confirm your exact premium. A few quick questions first."),
             "medical": f"Medical cover is tailor-made, so {self.agent} will prepare a quote for you. A few quick questions first.",
-            "travel": f"Happy to help with travel cover. {self.agent} will prepare a quote; a few quick questions first.",
-            "investments": f"{self.agent} will take you through the investment options. A few quick questions first.",
-            "domestic": f"A domestic package covers your home. {self.agent} will prepare a quote; a few quick questions first.",
             "motor_comprehensive": "Sure, let's get you a comprehensive estimate.",
-        }[lead.cover]
+        }.get(lead.cover) or UNRATED_INTROS[lead.cover].format(agent=self.agent)
         return self._next(lead, known_phone, prefix=intro)
 
     @staticmethod
@@ -738,6 +861,10 @@ class InsuranceAgent:
                 f"{self.agent} from {self.shop_name} will call you then. Thank you! 🙏")
         if self.demo:
             text += "\n(Demo: this lead is saved only to the demo's own lead list.)"
+        c = self.cfg.contact
+        if c:
+            text += f"\n\nHere's {self.agent}'s card in case you'd like to save her contact:\n{self.contact_text()}"
+            return AgentReply(text, lead=lead, image=c.card_image, image_alt=c.card_alt if c.card_image else None)
         return AgentReply(text, lead=lead)
 
     def details_line(self, lead: Lead) -> str:
@@ -759,13 +886,15 @@ class InsuranceAgent:
         m = self.cfg.motor
         facts = "\n".join([
             f"- Agency: {self.shop_name}, run by insurance agent {self.agent}.",
-            f"- Covers offered: {', '.join(self.cfg.covers)}.",
+            "- Products: " + "; ".join(f"{p.name} ({p.detail})" if p.detail else p.name for p in self.cfg.products)
+            + ".",
             f"- Insurers {self.agent} works with: {', '.join(self.cfg.insurers)}.",
             f"- Private car comprehensive: {m.comprehensive_private_min_pct:g}% to {m.comprehensive_private_max_pct:g}% "
             f"of the car's value depending on its value, minimum premium {kes(m.comprehensive_private_minimum_kes)}.",
             f"- Private car third party: {kes(m.third_party_private_kes)}.",
             f"- Commercial vehicle comprehensive: from {kes(m.comprehensive_commercial_minimum_kes)}, depends on tonnage.",
-            "- Medical, investments, domestic package and travel: tailor-made, no fixed figures.",
+            "- Only motor has set rates. Every other product is tailor-made with no figures at all: never give a "
+            f"price for it; {self.agent} prepares the quote after a call.",
         ])
         return self.prompt_template.format(shop_name=self.shop_name, agent_name=self.agent, facts=facts)
 
@@ -778,7 +907,15 @@ class InsuranceAgent:
         for m in re.finditer(r"(\d+(?:\.\d+)?)\s*(?:%|per ?cent)", reply, re.I):
             if float(m.group(1)) not in allowed:
                 return False
-        return not re.search(r"\b\d{1,3}(?:,\d{3})+\b", re.sub(r"\b(?:kes|kshs?|sh)\.?\s*\d[\d,]*", "", reply, flags=re.I))
+        if re.search(r"\b\d{1,3}(?:,\d{3})+\b", re.sub(r"\b(?:kes|kshs?|sh)\.?\s*\d[\d,]*", "", reply, flags=re.I)):
+            return False
+        priced = re.search(r"\b(?:kes|kshs?|sh)\.?\s*\d|\d\s*(?:%|per ?cent)", reply, re.I)
+        return not priced or _has(reply, *MOTOR, *COMMERCIAL)  # the only set rates are motor ones
+
+    @staticmethod
+    def contacts_ok(reply: str) -> bool:
+        """The model never writes a phone number or email: contact details only come from the config."""
+        return not re.search(r"\+?\d[\d\s-]{8,14}\d|[\w.+-]+@[\w-]+\.[\w.]+", reply)
 
     def _model_text(self, conversation: str, text: str, history: list[dict]) -> str:
         """The model's reply, or the "Elizabeth will confirm" line if it fails or writes an unconfirmed figure."""
@@ -795,6 +932,9 @@ class InsuranceAgent:
             return self.unsure_text()
         if not self.figures_ok(reply):
             log.warning("dropped a model reply with an unconfirmed figure for %s", conversation)
+            return self.unsure_text()
+        if not self.contacts_ok(reply):
+            log.warning("dropped a model reply with a phone number or email for %s", conversation)
             return self.unsure_text()
         return reply
 

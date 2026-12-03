@@ -87,8 +87,8 @@ def test_greeting_names_the_agency_and_lists_the_covers(web, fake_anthropic):
     reply = say(web, "Hi")["reply"]
     for text in (cfg["greeting"], reply):
         assert "GAISY Insurance Agency" in text
-        for cover in ("Medical", "Motor", "Investments", "Domestic package", "Travel"):
-            assert cover in text
+        assert ("We arrange Motor, General, Health, Life, Travel and Business insurance, and Investment plans."
+                in text)
     assert cfg["name"] == "GAISY Insurance Agency"
     assert "lead list" in cfg["demo_note"]
     assert fake_anthropic.requests == []
@@ -169,7 +169,10 @@ def test_medical_gives_no_figure_and_captures_a_lead(web, fake_anthropic):
 
 @pytest.mark.parametrize("cover, first", [("travel", "I need travel insurance"),
                                           ("investments", "I'd like to invest for my kids"),
-                                          ("domestic", "Domestic package for my house")])
+                                          ("general_insurance", "Domestic package for my house"),
+                                          ("general_insurance", "I need general insurance"),
+                                          ("life", "I'd like life insurance"),
+                                          ("business", "Business insurance for my salon")])
 def test_other_covers_ask_three_questions_then_capture(web, cover, first):
     replies = [say(web, m)["reply"] for m in (first, "answer one", "answer two", "answer three")]
     assert "What's your name?" in replies[-1]
@@ -392,3 +395,168 @@ def test_counts_that_dont_add_up_are_confirmed_once(web):
     assert reply == "Just to confirm, is that 6 people in total including you?"
     assert "ages" in say(web, "Yes")["reply"]
     assert "Thanks! I have 4 of 6 ages" in say(web, "40, 38, 10, 8")["reply"]
+
+
+# ---------------------------------------------------------------- Elizabeth's contacts and business card
+
+CARD = "/static/gaisy/business-card.jpg"
+CONTACT_LINES = ("Elizabeth Kihuna, Insurance Consultant, GAISY Insurance Agency\n"
+                 "WhatsApp/Call: +254 722 680 858\n"
+                 "Email: kihunaelizabeth4@gmail.com")
+
+
+def test_contact_details_come_from_the_shop_file():
+    from app.shops import read_shop_yaml
+    contact = read_shop_yaml(ROOT / "data/shops/demo/elizabeth-insurance.yaml")["insurance"]["contact"]
+    assert contact["phone"] == "+254 722 680 858" and contact["email"] == "kihunaelizabeth4@gmail.com"
+    assert contact["card_image"] == CARD
+    # nowhere else in the code
+    for path in (ROOT / "app").glob("*.py"):
+        assert "722 680" not in path.read_text() and "kihunaelizabeth4" not in path.read_text(), path
+
+
+@pytest.mark.parametrize("message", [
+    "What are your contacts?",
+    "contacts",
+    "Can I get Elizabeth's phone number?",
+    "How can I reach Elizabeth?",
+    "What's her email?",
+    "Send me your business card please",
+    "How do I get in touch with her?",
+    "namba yako",
+    "Nipe namba ya simu ya Elizabeth",
+    "Nitakupata aje?",
+    "Elizabeth anapatikana wapi?",
+    "Nitumie mawasiliano yako",
+])
+def test_contact_question_gets_the_card_and_the_exact_details(web, fake_anthropic, message):
+    r = say(web, message)
+    assert r["image"] == CARD and "business card" in r["image_alt"]
+    assert CONTACT_LINES in r["reply"]
+    assert fake_anthropic.requests == []  # never from the model
+    assert leads(web) == []
+
+
+def test_card_image_is_served_small(web):
+    r = web.get(CARD)
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
+    assert len(r.content) < 250_000
+    logo = web.get("/static/gaisy/logo.png")
+    assert logo.status_code == 200 and logo.headers["content-type"] == "image/png" and len(logo.content) < 60_000
+
+
+@pytest.mark.parametrize("path", ["/static/gaisy/missing.png", "/static/gaisy/notes.txt", "/static/../app/main.py",
+                                  "/static/gaisy/..%2F..%2F.env", "/static/GAISY/logo.png"])
+def test_static_images_only(web, path):
+    assert web.get(path).status_code == 404
+
+
+def test_contact_question_mid_enquiry_shows_the_card_then_reasks(web):
+    say(web, "comprehensive please")
+    r = say(web, "what's Elizabeth's number?")
+    assert r["image"] == CARD and CONTACT_LINES in r["reply"]
+    assert r["reply"].endswith("What's the car's make and model? e.g. Toyota Axio")
+    assert "What year" in say(web, "Toyota Axio")["reply"]  # the enquiry carries on
+
+
+@pytest.mark.parametrize("message", ["call me please", "My number is 0712 345 678", "Hi"])
+def test_not_a_contact_question(web, message):
+    assert "image" not in say(web, message)
+
+
+def test_own_number_at_the_phone_step_is_not_a_contact_question(web):
+    say(web, "call me please")
+    say(web, "Otieno")
+    r = say(web, "my phone number is 0712 345 678")
+    assert "image" not in r and "best time" in r["reply"]
+
+
+def test_captured_lead_offers_the_card(web):
+    say(web, "I need travel insurance")
+    for answer in ("Dubai", "10 to 20 January", "2 adults"):
+        say(web, answer)
+    say(web, "Wanjiru")
+    say(web, "0712345678")
+    r = say(web, "Evenings")
+    assert "Here's Elizabeth's card in case you'd like to save her contact" in r["reply"]
+    assert CONTACT_LINES in r["reply"] and r["image"] == CARD
+    assert leads(web)[0]["cover"] == "travel"
+
+
+def test_model_reply_with_a_made_up_contact_is_replaced(web, fake_anthropic):
+    fake_anthropic.reply = "Sure! You can reach the office on 0700 111 222 or office@gaisy.co.ke."
+    r = say(web, "Do you have an office I can visit?")
+    assert "0700" not in r["reply"] and "@" not in r["reply"]
+    assert "Let me have Elizabeth confirm that for you" in r["reply"]
+
+
+# ---------------------------------------------------------------- products without set rates never get a price
+
+UNRATED = [("general_insurance", "How much is general insurance for my property?"),
+           ("life", "How much is life insurance?"),
+           ("business", "What does business insurance cost?"),
+           ("medical", "How much is health insurance for my family?"),
+           ("travel", "Price of travel insurance?"),
+           ("investments", "How much is an investment plan?")]
+
+
+@pytest.mark.parametrize("cover, question", UNRATED)
+def test_unrated_product_cost_question_gets_no_price(web, fake_anthropic, cover, question):
+    first = say(web, question)["reply"]
+    assert "quote" in first or "investment plans" in first
+    mid = say(web, "how much will it cost?")["reply"]
+    assert "tailor-made" in mid
+    for reply in (first, mid):
+        assert "KES" not in reply and "%" not in reply
+        assert not any(ch.isdigit() for ch in reply)
+    assert fake_anthropic.requests == []
+
+
+def test_model_cannot_put_a_motor_figure_on_another_product(web, fake_anthropic):
+    fake_anthropic.reply = "Our life plans start from KES 37,500 a year."
+    r = say(web, "What's your cheapest plan?")
+    assert "37,500" not in r["reply"] and "Let me have Elizabeth confirm that for you" in r["reply"]
+
+
+def test_model_side_answer_for_an_unrated_product_never_has_a_figure(web, fake_anthropic):
+    fake_anthropic.reply = "Yes, it pays out within 30 days."
+    say(web, "I'd like life insurance")
+    reply = say(web, "Does it cover accidental death?")["reply"]
+    assert "30" not in reply and "Let me have Elizabeth confirm that for you" in reply
+
+
+def test_products_in_the_model_prompt_match_the_card(web, fake_anthropic):
+    fake_anthropic.reply = "I can only help with insurance through GAISY Insurance Agency."
+    say(web, "Tell me a joke")
+    system = fake_anthropic.requests[-1]["system"]
+    for product in ("Motor insurance (comprehensive and third party)", "General insurance (property, assets and "
+                    "liability)", "Health insurance (individual and family)", "Life insurance", "Travel insurance",
+                    "Business insurance", "Investment plans"):
+        assert product in system
+    assert "Only motor has set rates" in system
+    assert "37,500" in system and "50,000" in system  # the existing minimums are still the only rates
+
+
+# ---------------------------------------------------------------- branding, and the other demos untouched
+
+def test_gaisy_branding_in_config_and_demo_page(web):
+    cfg = web.get(f"/web/config/{SHOP}").json()
+    assert cfg["logo"] == "/static/gaisy/logo.png" and cfg["logo_alt"] == "GAISY Insurance Agency"
+    assert cfg["tagline"] == "Your Security, Our Priority"
+    assert cfg["color"] == "#1B2A8A" and cfg["accent"] == "#E8B400"
+    page = web.get(f"/demo/{SHOP}").text
+    assert '<img src="/static/gaisy/logo.png" alt="GAISY Insurance Agency"' in page
+    assert "--accent: #E8B400" in page
+    assert "How can I reach Elizabeth?" in page
+
+
+@pytest.mark.parametrize("shop", ["goherbal", "jbnmedia"])
+def test_other_demos_have_no_branding_or_card(web, fake_anthropic, shop):
+    cfg = web.get(f"/web/config/{shop}").json()
+    assert set(cfg) == {"shop_id", "name", "color", "demo", "greeting", "demo_note"}
+    page = web.get(f"/demo/{shop}").text
+    assert 'class="brand"' not in page and "gaisy" not in page.lower() and "--accent" not in page
+    fake_anthropic.reply = "You can reach us on WhatsApp."
+    r = web.post("/web/chat", json={"shop_id": shop, "session_id": SID, "message": "namba yako"}).json()
+    assert set(r) == {"reply", "handoff", "whatsapp_url", "whatsapp_label"}
+    assert "722 680" not in r["reply"]

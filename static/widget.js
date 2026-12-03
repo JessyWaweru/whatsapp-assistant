@@ -46,6 +46,12 @@
     ".pan.on{display:flex}",
     ".hd{background:var(--c);color:#fff;padding:14px 16px;display:flex;align-items:center;gap:10px}",
     ".hd b{display:block;font-size:16px}.hd small{opacity:.85;font-size:12px}",
+    ".hd.br{border-bottom:3px solid var(--g);padding:10px 12px}",
+    ".lg{display:inline-block;background:#fff;border-radius:10px;padding:4px 6px;line-height:0}",
+    ".lg img{height:46px;width:auto;display:block}",
+    ".hd .tg{display:block;margin-top:5px;color:var(--g);opacity:1;font-size:12.5px;font-weight:600;font-style:italic}",
+    ".m .pic{display:block;line-height:0;margin:0 0 8px}",
+    ".m .pic img{display:block;width:100%;max-width:300px;height:auto;border-radius:8px;border:1px solid #e6e3dc}",
     ".x{margin-left:auto;background:none;border:0;color:#fff;font-size:26px;line-height:1;cursor:pointer;padding:4px 8px}",
     ".msgs{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px;background:#f6f6f4}",
     ".m{max-width:85%;padding:9px 12px;border-radius:14px;white-space:pre-wrap;word-wrap:break-word}",
@@ -87,8 +93,8 @@
 
   var pan = el("div", "pan");
   pan.setAttribute("role", "dialog");
-  var hd = el("div", "hd"), title = el("div"), nameEl = el("b", "", "Shop assistant");
-  title.appendChild(nameEl); title.appendChild(el("small", "", "Assistant"));
+  var hd = el("div", "hd"), title = el("div"), nameEl = el("b", "", "Shop assistant"), subEl = el("small", "", "Assistant");
+  title.appendChild(nameEl); title.appendChild(subEl);
   var x = el("button", "x", "×"); x.type = "button"; x.setAttribute("aria-label", "Close chat");
   hd.appendChild(title); hd.appendChild(x);
   var msgs = el("div", "msgs"); msgs.setAttribute("aria-live", "polite");
@@ -127,8 +133,19 @@
   }
   // A wa.me link is never shown as text (it spells out the phone number): it becomes the button instead.
   var WA = /[ \t]*:?[ \t]*\b(?:https?:\/\/)?wa\.me\/[^\s<>"')]+/gi;
+  // Pictures only from this server's /static/<folder>/<file> (a logo, a business card): never another site.
+  var PIC = /^\/static\/[a-z0-9_-]+\/[a-z0-9_-]+\.(png|jpe?g|webp)$/;
+  function picture(src, alt) {
+    var img = el("img"); img.src = base + src; img.alt = String(alt || ""); img.loading = "lazy";
+    return img;
+  }
   function show(m) {
     var b = el("div", "m " + (m.r === "u" ? "u" : "a")), link = m.w, t = String(m.t);
+    if (m.r !== "u" && typeof m.i === "string" && PIC.test(m.i)) {
+      var pic = el("a", "pic"); pic.href = base + m.i; pic.target = "_blank"; pic.rel = "noopener";
+      pic.appendChild(picture(m.i, m.ia));
+      b.appendChild(pic);
+    }
     if (m.r === "u") b.textContent = t;
     else {
       var found = t.match(WA);
@@ -173,7 +190,7 @@
       return r.json().catch(function () { return {}; });
     }).then(function (d) {
       var reply = d && typeof d.reply === "string" ? d.reply : "Sorry, something went wrong. Please try again.";
-      remember({ r: "a", t: reply, w: d && d.whatsapp_url, l: d && d.whatsapp_label });
+      remember({ r: "a", t: reply, w: d && d.whatsapp_url, l: d && d.whatsapp_label, i: d && d.image, ia: d && d.image_alt });
     }).catch(function () {
       show({ r: "a", t: "Sorry, I couldn't connect. Please check your internet and try again." });
     }).then(function () { setBusy(false); input.focus(); });
@@ -208,6 +225,16 @@
     nameEl.textContent = name || "Shop assistant";
     pan.setAttribute("aria-label", "Chat with " + nameEl.textContent);
   }
+  // A shop with its own logo: the logo (on white, since logos come on white) replaces the name, tagline below.
+  function brand(cfg) {
+    if (typeof cfg.logo !== "string" || !PIC.test(cfg.logo)) return;
+    host.style.setProperty("--g", HEX.test(cfg.accent || "") ? cfg.accent : "#fff");
+    var lg = el("span", "lg");
+    lg.appendChild(picture(cfg.logo, cfg.logo_alt || cfg.name));
+    title.replaceChild(lg, nameEl);
+    if (cfg.tagline) { subEl.className = "tg"; subEl.textContent = cfg.tagline; } else title.removeChild(subEl);
+    hd.className = "hd br";
+  }
   var greetSlot = !history.length;  // greeting goes first, even if it arrives after a queued question
   function mount() {
     for (var i = 0; keep && i < history.length; i++) show(history[i]);
@@ -230,6 +257,7 @@
         msgs.insertBefore(el("div", "st on", cfg.demo_note || "This is a demo. Chats aren't saved: they're deleted when you leave or reload the page."), msgs.firstChild);
       }
       paint(cfg.name || preName, cfg.color || preColor);
+      brand(cfg);
       if (!eager) mount();
       if (greetSlot && cfg.greeting) {
         var g = el("div", "m a", cfg.greeting);

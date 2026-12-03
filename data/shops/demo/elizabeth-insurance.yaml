@@ -1,15 +1,21 @@
 # DEMO for a prospect: Elizabeth, an insurance agent (GAISY Insurance Agency). Confirmed by Elizabeth 2026-12-02.
 # Page: /demo/elizabeth-insurance (noindex, not listed anywhere). Lead capture instead of a checkout:
-# no payments, no WhatsApp number, leads go only to this deployment's own database (GET /admin/leads/<shop>).
+# no payments, no WhatsApp handoff, leads go only to this deployment's own database (GET /admin/leads/<shop>).
 # The `insurance:` block holds the ONLY figures the assistant may use (app/insurance.py). Don't add any that
 # Elizabeth hasn't confirmed.
 name: GAISY Insurance Agency  # display name, used in the greeting and handoff messages
-description: Insurance agency run by Elizabeth. Arranges Medical, Motor, Investments, Domestic package and
-  Travel cover with Pioneer Insurance, Britam, CIC Insurance, Jubilee Insurance, Old Mutual and Directline.
+description: Insurance agency run by Elizabeth Kihuna. Arranges Motor, General, Health, Life, Travel and Business
+  insurance and Investment plans with Pioneer Insurance, Britam, CIC Insurance, Jubilee Insurance, Old Mutual and
+  Directline.
 location: null
 hours: null
 handoff_phone: null  # no WhatsApp handoff in the demo; Elizabeth calls captured leads back
-brand_color: "#1d4e89"
+brand_color: "#1B2A8A"  # navy, from the GAISY logo
+# Branding on the demo page and chat header (images in static/gaisy/). Only shops that set these get them.
+logo: /static/gaisy/logo.png
+logo_alt: GAISY Insurance Agency
+tagline: Your Security, Our Priority
+accent_color: "#E8B400"  # gold, from the logo
 demo: true
 web: true
 assistant_label: insurance assistant
@@ -20,12 +26,30 @@ demo_intro: Ask about cover the way a client would, e.g. a motor quote, the diff
 demo_note: "This is a demo. Nothing is sent anywhere; call-back details are saved only to the demo's own lead list."
 suggested_questions:
   - How much is comprehensive cover for my car?
-  - What's the difference between third party and comprehensive?
   - Which insurance companies do you work with?
+  - How can I reach Elizabeth?
 
 insurance:
   agent_name: Elizabeth
-  covers: [Medical, Motor, Investments, Domestic package, Travel]
+  # Products, as on Elizabeth's business card (2026-12-03). Only motor has set rates (below); the rest are
+  # tailor-made: the assistant collects details for a call back and never quotes a price.
+  products:
+    - {name: Motor insurance, detail: comprehensive and third party}
+    - {name: General insurance, detail: "property, assets and liability"}
+    - {name: Health insurance, detail: individual and family}
+    - {name: Life insurance, detail: secure your loved ones}
+    - {name: Travel insurance, detail: travel with confidence}
+    - {name: Business insurance, detail: grow your business safely}
+    - {name: Investment plans, detail: "plan today, prosper tomorrow"}
+  # The ONLY contact details the assistant gives out (from her business card). Shown with the card image when
+  # someone asks how to reach Elizabeth, and after a lead is captured.
+  contact:
+    name: Elizabeth Kihuna
+    title: Insurance Consultant
+    phone: "+254 722 680 858"
+    email: kihunaelizabeth4@gmail.com
+    card_image: /static/gaisy/business-card.jpg
+    card_alt: "Elizabeth Kihuna's business card: GAISY Insurance Agency, +254 722 680 858, kihunaelizabeth4@gmail.com"
   insurers: [Pioneer Insurance, Britam, CIC Insurance, Jubilee Insurance, Old Mutual, Directline]
   motor:
     comprehensive_private_min_pct: 3   # of the car's value, depending on the value
@@ -33,4 +57,4 @@ insurance:
     comprehensive_private_minimum_kes: 37500
     third_party_private_kes: 7574
     comprehensive_commercial_minimum_kes: 50000  # exact premium depends on tonnage
-  # Medical, investments, domestic package and travel: tailor-made, no figures. Always qualify + capture a lead.
+  # Every other product: tailor-made, no figures. Always qualify + capture a lead.

@@ -143,7 +143,13 @@ suggested_questions: [...]           # optional: the demo page's 3 buttons (defa
 greeting: "..."                      # optional: the widget's first message
 benefits_label: What it is           # optional: for services instead of herbs (default "Traditionally used for")
 show_stock: false                    # optional: for services, never say "in stock"
+logo: /static/<folder>/logo.png      # optional: logo in the chat header and on the demo page (file in static/<folder>/)
+logo_alt: "..."                      # optional: the logo's alt text (default: the shop name)
+tagline: "..."                       # optional: small line under the logo in the chat header
+accent_color: "#E8B400"              # optional: second brand colour (tagline, header rule)
 ```
+
+Shop images live in `static/<folder>/` and are served at `/static/<folder>/<file>` (png, jpg and webp only). Keep them small: a logo under 60 KB, a photo under 250 KB. An insurance shop can also have `insurance.contact` (name, title, phone, email, `card_image`): asking for the agent's number, email or card (English or Swahili) answers with the card and exactly those details, never the model's.
 
 Products can have `price_text` when a price isn't one number (e.g. "KES 30,000 setup + KES 6,000 every month"). The summary then shows that text and no total. A file that fails to load is logged and skipped, so one typo doesn't take down the other shops.
 
